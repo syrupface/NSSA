@@ -531,7 +531,7 @@ class MapPanel(QtWidgets.QWidget):
         """ (first row, last row, first column, last column) of the grid around the masked curves, or None. """
         if self.mask is None or self.spec is None or self.spec.grid is None or not self.mask.any():
             return None
-        cells = [sp.grid_cell(n, self.spec.grid[0]) for n in np.nonzero(self.mask)[0]]
+        cells = [self.spec.cell(n) for n in np.nonzero(self.mask)[0]]
         rows, cols = [r for r, _ in cells], [c for _, c in cells]
         return min(rows), max(rows), min(cols), max(cols)
 

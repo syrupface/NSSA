@@ -1,5 +1,19 @@
 # Change log
 
+## 1.2.0 (not released yet)
+
+Needs NSFopen 2.6.0 (not released yet: install it from the NSFopen folder).
+
+- **WaveMode NMA** (`.nhf`, mode `wavemode_nma`): the images in the Image page, the curve of every pixel in the
+  Spectroscopy page as a force map, with all models, masks, regions and maps. *Scan* chooses the forward or backward
+  lines. The curve data of NMA files is no longer shown as images (it was cut into image-sized pieces before).
+- **Retract baseline** (Processing): the retract can use the approach baseline; set for NMA files.
+- **Ringing Mode** (curves with a time channel, on by default for NMA): restored adhesion, pull-off neck height,
+  disconnection distance, disconnection energy loss, the heights at the zero-force, pull-off and disconnection points,
+  and the ringing frequency, Q, amplitude and fit R². *Frequency and Q from the map* fixes them to the map's medians.
+  New X axis **Time** shows the ringing fit and the points.
+- Grids measured line by line (not as a snake) are mapped correctly.
+
 ## 1.1.0 (November 8, 2026)
 
 Needs NSFopen 2.5.0.

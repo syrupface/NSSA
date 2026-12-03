@@ -98,7 +98,9 @@ def analyze_file(path, settings: BatchSettings, progress: Optional[Callable] = N
     force = dict(settings.force)
     for name in ("spring_constant", "sensitivity"):
         force[name] = math.nan if settings.file_spring_constant else _number(force.get(name))
-    base = sp.ForceSettings(**force)
+    if "retract_baseline" not in force and spec.nma is not None:     # settings saved before NMA files were read:
+        force["retract_baseline"] = "approach"                         # the choice the app makes for NMA files
+    base = sp.ForceSettings(**{k: v for k, v in force.items() if k in sp.ForceSettings.__dataclass_fields__})
     results = sp.ForceAnalysis(spec, base).run(indices, progress)
     regions = settings.regions
     if regions:

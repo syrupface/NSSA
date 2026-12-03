@@ -746,7 +746,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._pages.setCurrentWidget(self._spectroscopy)
             if path.suffix.lower() == ".nhf":                     # images only from image measurements (the grid of
                 try:                                              # a spectroscopy measurement has a scan range too)
-                    if not any(kind.startswith("image") for _, kind in spectroscopy.nhf_measurements(path)):
+                    if not any(kind.startswith("image") or kind == spectroscopy.NMA_TYPE
+                               for _, kind in spectroscopy.nhf_measurements(path)):
                         return True
                 except Exception:
                     return True

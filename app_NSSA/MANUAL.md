@@ -9,7 +9,7 @@ a recorded operation: it can be undone, saved as a *macro* and replayed on other
 5 Mask - 6 Filter - 7 Glitch correction - 8 Rescale (8a Open-loop XY correction from the position sensors, 8b Resample pixels) - 9 Statistics
 (9a Histogram fits) - 10 Line cut - 11 Spectra - 12 Grains (tool) - 13 Stitching - 13a Combine channels (lateral force) - 13b 3D view - 13c Lattice -
 13d Curvature - 13e Terrace analysis - 14 Macros and batch - 15 Export (15a Report) - 16 Files and limits - 17 Spectroscopy (17a Force curves,
-17b I-V curves, 17c Analyze and Export, 17d Report, settings and batch)
+17b I-V curves, 17c Analyze and Export, 17d Report, settings and batch, 17e WaveMode NMA, 17f Ringing Mode)
 
 ---
 
@@ -995,3 +995,63 @@ sensitivity saved with the settings. The exit code is 1 if a file failed.
 numbers. Example (`from NSFopen.process import spectroscopy`): `spec = spectroscopy.SpecFile("map.nid")`,
 `results = spectroscopy.ForceAnalysis(spec, spectroscopy.ForceSettings(model="hertz", radius=10e-9)).run()`,
 `results.statistics()`, `results.write_csv("out.csv")`.
+
+### 17e. WaveMode NMA
+
+A Studio `.nhf` file of a **WaveMode NMA** image (measurement mode `wavemode_nma`) holds one wave period per pixel.
+It opens in both pages: the images (topography, Z-controller input, ...) in the *Image* page, and **the curve of every
+pixel** here, a force map with one curve per pixel. The pixels are in image order (every line in the same direction),
+at the same positions as the image, so the result maps lie on the topography.
+
+How a period becomes a force curve (NSFopen, as in Nanosurf's own analysis script):
+
+| | |
+|---|---|
+| *Z (free wave)* | the free wave (the deflection the drive gives without the sample) times the deflection sensitivity: the motion of the tip without the sample. The X channel |
+| *Deflection (interaction)* | the deflection minus the free wave, each without its baseline, in V: force = interaction × sensitivity × spring constant. The Y channel |
+| Approach / retract | the period is cut at the closest approach (the minimum of the free wave): the approach before it, the retract after it |
+| *NMA deflection*, *Time* | the measured deflection (the tip position) and the time within the period, to plot |
+
+**Scan** (under the file name): the curves of the *Forward* or the *Backward* scan lines. **Retract baseline**
+(*Processing*, Advanced) is set to **The approach baseline** for NMA files: the end of a period comes right after the
+pull-off, so the far end of the retract is often still pulled by the sample, and a baseline fitted there would shift the
+adhesion. With it, the adhesion and maximum force agree with Nanosurf's `wavemode_nma_analysis.py` to about 0.5 nN on
+the SBS-PS example. Everything else (models, masks, regions, maps, statistics, batch) works as for other force maps.
+
+Note: the ramp is a sine, so the points are dense at the turn and sparse in between, and only a few lie in the contact
+of a stiff sample; the fit of a stiff sample rests on few points (check *fit rms* and R²).
+
+### 17f. Ringing Mode
+
+After the tip leaves the sample the cantilever rings freely. Fast curves recorded without the low-pass filter
+(WaveMode NMA) keep this ringing, and **Ringing Mode** (Dokukin and Sokolov, Sci. Rep. 7, 11828 (2017)) reads from it
+where and with which force the tip really let go. The group **Ringing Mode** appears for curves with a time channel;
+*Ringing Mode values* is on by default for NMA files.
+
+How: the free ringing (from the first upward zero crossing after the pull-off to the end of the retract, and for NMA
+the free start of the next period) is fitted with a damped cosine. Its lower envelope, followed back in time, meets the
+measured force at the **disconnection** point. Values (tip positions, so the bending of the cantilever is taken out):
+
+| Value | |
+|---|---|
+| restored adhesion | the force at the disconnection: what the last contact held before it broke |
+| pull-off neck height | how far the tip pulled the surface from the zero-force point to the pull-off (adhesion minimum) |
+| disconnection distance | from the zero-force point to the disconnection: the neck plus molecules stretched off the surface |
+| disconnection energy loss | (adhesion² - restored adhesion²) / 2k: lost between the pull-off and the disconnection |
+| zero-force, adhesion, disconnection height | the piezo height at these points (like *height (contact)*) |
+| ringing frequency, Q, amplitude, fit R² | of the fitted ringing |
+
+A brittle contact lets go at the pull-off: restored adhesion = adhesion, no neck. A sticky one (soft polymers) holds
+on: on the SBS-PS example the soft domains pull off at about 20 nN but let go at about 1 nN after 5-10 nm of neck.
+
+**Ringing frequency** and **Q** (0: fitted for every curve). They belong to the cantilever, so they should be the
+same everywhere: analyze once with both at 0, then **Frequency and Q from the map** sets them to the medians of the
+curves with a good ringing fit (R² of 0.7 or more), and the next analysis is about ten times faster and steadier where
+the ringing is weak. Values from a thermal tune near the surface work too.
+
+**X axis: Time** (bar above the curve) shows the force against time with the fitted ringing, its envelope and the
+three points (zero force, pull-off, disconnection); for NMA also the start of the next period.
+
+Notes: the curves must not be filtered (Processing: *Filter* none) and the ringing must be resolved (at least about
+3 samples per cycle; the NMA example: 3 MHz sampling, 430 kHz ringing). Where the ringing is weak (low *ringing
+amplitude* or *ringing fit R²*) the restored adhesion is uncertain: mask those curves (*Mask where* ringing fit R²).

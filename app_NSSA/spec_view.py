@@ -66,6 +66,26 @@ class InlineCombo(QtWidgets.QWidget):
         if index >= 0:
             self._combo.setCurrentIndex(index)
 
+    def set_entries(self, entries: list):
+        """ Replaces the entries, keeping the current one if it is still there (else the first, with a signal). """
+        current = self.value()
+        self._combo.blockSignals(True)
+        self._combo.clear()
+        for key, label in entries:
+            self._combo.addItem(label, key)
+        self._combo.setCurrentIndex(max(self._combo.findData(current), 0))
+        self._combo.blockSignals(False)
+        if self.value() != current:
+            self.value_changed.emit(self.value())
+
+
+TIME_AXIS = ("time", "Time")             # x axis of curves with a time channel (WaveMode NMA): shows the ringing
+RINGING_HELP = ("Ringing Mode (Dokukin and Sokolov 2017): the free ringing after the pull-off is fitted (a damped "
+                "cosine) and its envelope, followed back in time, gives where the tip really let go: the restored "
+                "adhesion (the force at the disconnection), the pull-off neck height and disconnection distance (how "
+                "far the tip pulled the surface, and the molecules on it), the disconnection energy loss. Needs "
+                "unfiltered fast curves (WaveMode NMA). See the points on X axis: Time.")
+
 
 POISSON_HELP = ("Poisson ratio ν of the sample (E = E* (1 - ν²) for a rigid tip; between 0 and 0.5):\n"
                 "  0.5          rubber, elastomers, hydrogels, cells, tissue (incompressible)\n"
@@ -101,9 +121,56 @@ def _row(*widgets) -> QtWidgets.QHBoxLayout:
     return layout
 
 
+def has_time(spec) -> bool:
+    """ True if the curves have a time channel (approach or retract). """
+    return any(c.lower() in ("time", "t") for s in spec.segments for c in s.channels)
+
+
+def draw_force_time(ax, curve: sp.ForceCurve, segments: set, title: str = ""):
+    """ Force against time: the curve, the fitted free ringing and its envelope, and the Ringing Mode points
+        (zero force, pull-off, disconnection). """
+    shown = False
+    for name in ("approach", "retract"):
+        data = getattr(curve, name)
+        if data is not None and data.t is not None and name in segments:
+            ax.plot(data.t * 1e6, data.force * 1e9, ".-", ms=2.5, color=COLORS[name], lw=1.0, label=name)
+            shown = True
+    detail = curve.ringing
+    if detail is not None:
+        tail_t, tail_force = detail.get("tail_t"), detail.get("tail_force")
+        if tail_t is not None and len(tail_t) and "retract" in segments:
+            ax.plot(np.asarray(tail_t) * 1e6, np.asarray(tail_force) * 1e9, ".-", ms=2.5, color=COLORS["approach"],
+                    lw=0.8, alpha=0.5, label="next period")
+        t = np.linspace(detail["t_adhesion"], detail["t_end"], 1500)
+        wave, envelope = sp.ringing.ringing_model(detail, t)
+        ringing = t >= detail["t1"]
+        ax.plot(t[ringing] * 1e6, wave[ringing] * 1e9, color=COLORS["fit"], lw=1.0, label="ringing fit")
+        ax.plot(t * 1e6, envelope * 1e9, "--", color=COLORS["fit"], lw=1.0, label="envelope")
+        points = [("t_zero", 0.0, "o", "zero force"), ("t_adhesion", -detail["adhesion"], "v", "pull-off"),
+                  ("t_disconnection", -detail["restored"], "s", "disconnection")]
+        for key, force, marker, label in points:
+            if key in detail:
+                ax.plot([detail[key] * 1e6], [force * 1e9], marker, color=plot_style.HIGHLIGHT, ms=7, mfc="none",
+                        mew=1.6, label=label)
+    elif curve.ringing_error:
+        ax.text(0.98, 0.04, curve.ringing_error, transform=ax.transAxes, ha="right", va="bottom", fontsize=8,
+                color=plot_style.MUTED)
+    if not shown:
+        ax.text(0.5, 0.5, "No time channel in this file", transform=ax.transAxes, ha="center")
+    ax.axhline(0.0, color=plot_style.MUTED, lw=0.6)
+    ax.set_xlabel("time [µs]")
+    ax.set_ylabel("force [nN]")
+    ax.set_title(title)
+    ax.grid(True, lw=0.3)
+    ax.legend(loc="best", fontsize=7, ncols=2, framealpha=0.7)
+
+
 def draw_force(ax, curve: sp.ForceCurve, x_axis: str, segments: set, others: Optional[list] = None, title: str = "",
                zoom: bool = True):
     """ A force curve with its fit, the contact point and the baseline region (screen and reports). """
+    if x_axis == TIME_AXIS[0]:
+        draw_force_time(ax, curve, segments, title)
+        return
     reference = curve.contact_delta if math.isfinite(curve.contact_delta) else 0.0
 
     def coordinates(data):
@@ -241,6 +308,10 @@ class SpectroscopyPage(QtWidgets.QWidget):
     def _build(self):
         self._file_label = QtWidgets.QLabel("No spectroscopy file open.")
         self._file_label.setWordWrap(True)
+        self._nma_scan = ComboEdit("Scan", [(s, s) for s in sp.NMA_SCANS], "Forward",
+                                   tooltip="WaveMode NMA: the curves of the forward or the backward scan lines")
+        self._nma_scan.value_changed.connect(self._on_nma_scan)
+        self._nma_scan.setVisible(False)
         open_button = QtWidgets.QPushButton("Open spectroscopy file...")
         open_button.clicked.connect(self._browse)
         self._curve_number = IntEdit("Curve", 1, 1, 1)
@@ -277,6 +348,25 @@ class SpectroscopyPage(QtWidgets.QWidget):
                                            "Interference: a sine in Z from the laser light reflected by the sample")
         self._base_from = SciEdit("From [% of the range]", "", 0.0, 0.0, 100.0, use_prefix=False)
         self._base_to = SciEdit("To [%]", "", 40.0, 0.0, 100.0, use_prefix=False)
+        self._retract_baseline = ComboEdit("Retract baseline", sp.RETRACT_BASELINES, "own",
+                                           tooltip="Its own: fitted to the far end of the retract like the approach. "
+                                                   "The approach baseline: for retracts whose far end still pulls "
+                                                   "on the tip (WaveMode NMA, long adhesion); set for NMA files")
+        self._ringing_on = QtWidgets.QCheckBox("Ringing Mode values (after the pull-off)")
+        self._ringing_on.setToolTip(RINGING_HELP)
+        self._ringing_on.toggled.connect(lambda _: self._changed())
+        self._ring_frequency = SciEdit("Ringing frequency", "Hz", 0.0, 0.0,
+                                       tooltip="Of the free cantilever near the surface. 0: fitted for every curve "
+                                               "(slower; noisy where the ringing is weak)")
+        self._ring_q = SciEdit("Q", "", 0.0, 0.0, use_prefix=False,
+                               tooltip="Quality factor of the free ringing. 0: fitted for every curve")
+        self._ring_from_map = QtWidgets.QPushButton("Frequency and Q from the map")
+        self._ring_from_map.setToolTip("The medians of the fitted ringing frequency and Q over the analyzed curves "
+                                       "whose ringing fit has R² of 0.7 or more: analyze with both at 0 first")
+        self._ring_from_map.clicked.connect(lambda _=False: self.ringing_from_map())
+        self._ringing_help = QtWidgets.QLabel(RINGING_HELP)
+        self._ringing_help.setWordWrap(True)
+        self._ringing_help.setStyleSheet("color: #9a9a9a;")
         self._x_axis = InlineCombo("X axis", sp.X_AXES, "z")
         self._zoom = QtWidgets.QCheckBox("Zoom to contact")
         self._zoom.setChecked(True)
@@ -319,9 +409,11 @@ class SpectroscopyPage(QtWidgets.QWidget):
         self._model_help.setStyleSheet("color: #9a9a9a;")
         self._model.value_changed.connect(self._on_model)
         for widget in (self._k, self._sensitivity, self._base_from, self._base_to, self._radius, self._angle,
-                       self._poisson, self._max_force, self._op_lower, self._op_upper, self._thickness, self._substrate):
+                       self._poisson, self._max_force, self._op_lower, self._op_upper, self._thickness, self._substrate,
+                       self._ring_frequency, self._ring_q):
             widget.value_changed.connect(lambda _: self._changed())
-        for widget in (self._filter, self._baseline, self._shape, self._fit_segment, self._window, self._bonded):
+        for widget in (self._filter, self._baseline, self._shape, self._fit_segment, self._window, self._bonded,
+                       self._retract_baseline):
             widget.value_changed.connect(lambda _: self._changed())
         self._x_axis.value_changed.connect(lambda _: self.refresh())
 
@@ -330,7 +422,7 @@ class SpectroscopyPage(QtWidgets.QWidget):
         force_layout.setContentsMargins(0, 0, 0, 0)
         self._calibration_group = _group("Calibration", _row(self._k, self._sensitivity))
         self._force_processing = _group("Processing", _row(self._filter, self._window), self._baseline,
-                                        _row(self._base_from, self._base_to))
+                                        _row(self._base_from, self._base_to), self._retract_baseline)
         force_layout.addWidget(self._calibration_group)
         force_layout.addWidget(self._force_processing)
         force_layout.addWidget(_group("Contact model", _row(self._model, self._shape),
@@ -338,6 +430,10 @@ class SpectroscopyPage(QtWidgets.QWidget):
                                       self._max_force, _row(self._op_lower, self._op_upper),
                                       _row(self._thickness_mode, self._bonded), _row(self._thickness, self._substrate),
                                       self._substrate_button, self._model_help))
+        self._ringing_group = _group("Ringing Mode", self._ringing_on, _row(self._ring_frequency, self._ring_q),
+                                     self._ring_from_map, self._ringing_help)
+        self._ringing_group.setVisible(False)
+        force_layout.addWidget(self._ringing_group)
 
         # I-V curves
         self._iv_filter = ComboEdit("Filter", sp.FILTERS, "none")
@@ -457,7 +553,7 @@ class SpectroscopyPage(QtWidgets.QWidget):
         panel = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(panel)
         layout.addLayout(mode_row)
-        layout.addWidget(_group("File", open_button, self._file_label))
+        layout.addWidget(_group("File", open_button, self._file_label, self._nma_scan))
         layout.addWidget(_group("Curve", _row(self._curve_number, previous, following), self._position))
         layout.addWidget(self._data_group)
         layout.addWidget(self._pages)
@@ -590,7 +686,9 @@ class SpectroscopyPage(QtWidgets.QWidget):
             x_channel=self._x_channel.value(), y_channel=self._y_channel.value(),
             spring_constant=self._k.value(), sensitivity=self._sensitivity.value() or math.nan,
             filter=self._filter.value(), window=self._window.value(), baseline=self._baseline.value(),
-            baseline_from=self._base_from.value(), baseline_to=self._base_to.value(), model=self._model.value(),
+            baseline_from=self._base_from.value(), baseline_to=self._base_to.value(),
+            retract_baseline=self._retract_baseline.value(), ringing=self._ringing_on.isChecked(),
+            ringing_frequency=self._ring_frequency.value(), ringing_q=self._ring_q.value(), model=self._model.value(),
             shape=self._shape.value(), radius=self._radius.value(), half_angle=self._angle.value(),
             poisson=self._poisson.value(), fit_segment=self._fit_segment.value(),
             fit_max_force=self._max_force.value(), op_lower=self._op_lower.value(), op_upper=self._op_upper.value(),
@@ -621,10 +719,10 @@ class SpectroscopyPage(QtWidgets.QWidget):
         if path:
             self.open_file(path)
 
-    def open_file(self, path) -> bool:
+    def open_file(self, path, scan: str = "Forward") -> bool:
         path = pathlib.Path(path)
         try:
-            spec = sp.SpecFile(path)
+            spec = sp.SpecFile(path, scan=scan)
         except sp.SpecError as e:
             self.message.emit("Open spectroscopy file", str(e))
             return False
@@ -654,6 +752,19 @@ class SpectroscopyPage(QtWidgets.QWidget):
             self._pages.setCurrentIndex(1 if kind == "iv" else 0)
             self._k.set_value(spec.spring_constant if math.isfinite(spec.spring_constant) else 1.0)
             self._sensitivity.set_value(spec.sensitivity if math.isfinite(spec.sensitivity) else 0.0)
+            # WaveMode NMA: the end of the retract (the start of the next period) is still pulled by the sample
+            self._retract_baseline.set_value("approach" if spec.nma is not None else "own")
+            # Ringing Mode: for curves with a time channel; on by default for WaveMode NMA
+            self._has_time = has_time(spec)
+            self._ringing_on.setChecked(spec.nma is not None)
+            self._ring_frequency.set_value(0.0)
+            self._ring_q.set_value(0.0)
+            self._x_axis.set_entries(sp.X_AXES + ([TIME_AXIS] if self._has_time else []))
+            self._apply_mode()
+            self._nma_scan.setVisible(spec.nma is not None)
+            if spec.nma is not None:
+                self._nma_scan.set_entries([(s, s) for s in spec.nma.scans])
+                self._nma_scan.set_value(spec.nma_scan)
             self._curve_number.blockSignals(True)
             self._set_curve_maximum(spec.n_curves)
             self._curve_number.set_value(1)
@@ -661,6 +772,8 @@ class SpectroscopyPage(QtWidgets.QWidget):
         finally:
             self._loading = False
         grid = f", map of {spec.grid[0]} × {spec.grid[1]}" if spec.grid else ""
+        if spec.nma is not None:
+            grid = f", WaveMode NMA image of {spec.grid[0]} × {spec.grid[1]} pixels ({spec.nma_scan})"
         k = f", k = {spec.spring_constant:.4g} N/m" if math.isfinite(spec.spring_constant) else ", no spring constant"
         self._file_label.setText(f"{path.name}: {spec.n_curves} curve{'s' if spec.n_curves != 1 else ''}{grid}{k}"
                                  + ("\n" + "\n".join(spec.notes) if spec.notes else ""))
@@ -688,13 +801,16 @@ class SpectroscopyPage(QtWidgets.QWidget):
         if spec._arrays is not None or not path.is_file():
             return {}
         try:
-            if path.suffix.lower() == ".nhf" and not any(kind.startswith("image")
+            if path.suffix.lower() == ".nhf" and not any(kind.startswith("image") or kind == sp.NMA_TYPE
                                                          for _, kind in sp.nhf_measurements(path)):
                 return {}
             image_file = imgdata.open_image_file(path)
         except Exception:
             return {}
         center = image_file.position if image_file.position is not None else tuple(spec.positions.mean(axis=0))
+        if spec.nma is not None:                         # the curves are the pixels: positions from 0 like the image
+            size_x, size_y = spec.nma.size
+            center = (size_x / 2, size_y / 2)
         out = {}
         for key, channel in image_file.channels.items():
             data = np.asarray(channel.data, float)
@@ -708,6 +824,19 @@ class SpectroscopyPage(QtWidgets.QWidget):
                       center[1] - channel.size_y / 2, center[1] + channel.size_y / 2)
             out[key] = (data, extent, channel.unit)
         return out
+
+    def _on_nma_scan(self, scan: str):
+        """ WaveMode NMA: the curves of the other scan direction, with the same settings. """
+        if self._loading or self.spec is None or self.spec.nma is None or scan == self.spec.nma_scan:
+            return
+        settings = self.force_settings()
+        if self.open_file(self.spec.path, scan):
+            self._loading = True
+            try:
+                self._retract_baseline.set_value(settings.retract_baseline)
+            finally:
+                self._loading = False
+            self.refresh()
 
     def _set_curve_maximum(self, n: int):
         self._curve_number._spin.setMaximum(max(n, 1))
@@ -744,6 +873,7 @@ class SpectroscopyPage(QtWidgets.QWidget):
                       self._batch_group):
             group.setVisible(on)
         self._calibration_group.setVisible(True)            # small, and worth checking: shown in both modes
+        self._ringing_group.setVisible(not iv_mode and getattr(self, "_has_time", False))
         self._regions_group.setVisible(on and not iv_mode)
 
     def subset(self) -> list:
@@ -784,6 +914,25 @@ class SpectroscopyPage(QtWidgets.QWidget):
             widget.setEnabled(thin and mode == "map")
         self._model_help.setText(contact.MODEL_HELP.get(model, ""))
         self._changed()
+
+    def ringing_from_map(self) -> bool:
+        """ Ringing frequency and Q = the medians over the analyzed curves with a good ringing fit (R² >= 0.7). """
+        names = self.results.names() if self.results is not None else []
+        if not all(n in names for n in ("ringing frequency", "ringing Q", "ringing fit R²")):
+            self.message.emit("Ringing Mode", "Analyze the curves with Ringing Mode values on (frequency and Q 0) "
+                                              "first.")
+            return False
+        frequency, q, r2 = (np.asarray(self.results.column(n), float)
+                            for n in ("ringing frequency", "ringing Q", "ringing fit R²"))
+        good = np.isfinite(frequency) & np.isfinite(q) & (r2 >= 0.7)
+        if not good.any():
+            self.message.emit("Ringing Mode", "No curve has a ringing fit with R² of 0.7 or more.")
+            return False
+        self._ring_frequency.set_value(float(np.median(frequency[good])))
+        self._ring_q.set_value(float(np.median(q[good])))
+        self.status.emit(f"Ringing frequency {sp.format_value(float(np.median(frequency[good])), 'Hz', 4)}, "
+                         f"Q {float(np.median(q[good])):.3g} (medians of {int(good.sum())} curves)")
+        return True
 
     def substrate_from_mask(self) -> bool:
         """ Substrate height = the median height (contact) of the masked curves (on the bare substrate). """
@@ -839,7 +988,7 @@ class SpectroscopyPage(QtWidgets.QWidget):
             x, y = self.spec.positions[n] - np.asarray(self.maps.origin())
             position = f"x = {sp.format_value(x, 'm')}, y = {sp.format_value(y, 'm')}"
             if self.spec.grid:
-                row, col = sp.grid_cell(n, self.spec.grid[0])
+                row, col = self.spec.cell(n)
                 position += f" (column {col + 1}, line {row + 1})"
         self._position.setText(position)
         title = f"{self.spec.path.name}, curve {n + 1} of {self.spec.n_curves}"
@@ -1349,7 +1498,12 @@ class SpectroscopyPage(QtWidgets.QWidget):
                      ("Filter", f"{dict(sp.FILTERS)[s.filter]}" + (f", {s.window} points" if s.filter != "none"
                                                                      else "")),
                      ("Baseline", f"{dict(sp.BASELINES)[s.baseline]}, {s.baseline_from:g}-{s.baseline_to:g} % of "
-                                  "the range from the far end"),
+                                  "the range from the far end" + (", the approach's also for the retract"
+                                                                  if s.retract_baseline == "approach" else "")),
+                     *([("Ringing Mode", "frequency and Q " + ("fitted for every curve" if not (s.ringing_frequency > 0
+                                                                                              and s.ringing_q > 0)
+                                                              else f"{s.ringing_frequency / 1e3:.4g} kHz, "
+                                                                   f"Q {s.ringing_q:.3g}"))] if s.ringing else []),
                      ("Model of all curves", sp.describe_model(self.base or sp.model_settings(s))),
                      ("Fitted on", dict(FIT_SEGMENTS)[s.fit_segment] + (
                          f", up to {s.fit_max_force:g} % of the max force" if s.model in ("hertz", "sneddon") else
@@ -1489,6 +1643,12 @@ class SpectroscopyPage(QtWidgets.QWidget):
                                  ("substrate", self._substrate)):
                 if force.get(name) is not None:
                     widget.set_value(float(force[name]))
+            if force.get("retract_baseline") in self._retract_baseline.keys():
+                self._retract_baseline.set_value(force["retract_baseline"])
+            if "ringing" in force:
+                self._ringing_on.setChecked(bool(force["ringing"]))
+                self._ring_frequency.set_value(float(force.get("ringing_frequency", 0.0)))
+                self._ring_q.set_value(float(force.get("ringing_q", 0.0)))
             if force.get("thickness_mode") in self._thickness_mode.keys():
                 self._thickness_mode.set_value(force["thickness_mode"])
             if "bonded" in force:

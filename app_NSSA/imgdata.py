@@ -273,7 +273,8 @@ def _nhf_channels_nanosurf(path: pathlib.Path) -> tuple:
         reader = nhf_reader.NHFFileReader(str(path))
         if reader.measurement_count() == 0:
             reader.read()
-        images = [m for m in reader.measurements if m.measurement_type == nhf_reader.NHFMeasurementType.Image]
+        kinds = [getattr(nhf_reader.NHFMeasurementType, name, None) for name in ("Image", "WaveModeNMA")]
+        images = [m for m in reader.measurements if m.measurement_type in kinds]
         channels = {}
         for measurement in images:
             attributes = measurement.attribute
@@ -286,6 +287,8 @@ def _nhf_channels_nanosurf(path: pathlib.Path) -> tuple:
                 if nx <= 0 or ny <= 0:
                     continue
                 for name in segment.channel_list():
+                    if _stored_size(segment.channel.get(name)) > nx * ny:     # the curves of WaveMode NMA (one wave
+                        continue                                              # period per pixel): Spectroscopy tab
                     dataset = segment.read_channel(name)
                     values = np.array(dataset.dataset, dtype=float).ravel()
                     if dataset.has_nan_values() and not math.isnan(dataset.get_nan_value()):
@@ -301,6 +304,15 @@ def _nhf_channels_nanosurf(path: pathlib.Path) -> tuple:
         return channels, f"Nanosurf's reader (nanosurf.utils.io.nhf_reader {version})"
     except Exception as e:                                       # a file the package does not understand
         return None, f"built-in reader (Nanosurf's reader failed: {type(e).__name__}: {e})"
+
+
+def _stored_size(dataset) -> int:
+    """ Number of values of a channel of Nanosurf's reader, without reading them (0 if unknown). """
+    for name in ("h5_dataset", "dataset"):
+        shape = getattr(getattr(dataset, name, None), "shape", None)
+        if shape:
+            return int(np.prod(shape))
+    return 0
 
 
 def _read_nhf_group(group, prefix: str, channels: dict, warnings: list):
@@ -355,6 +367,10 @@ def _read_nhf_group_v1(group, prefix: str, channels: dict, warnings: list):
             if not isinstance(dataset, h5py.Dataset) or "name" not in attrs:
                 continue
             name = _text(attrs["name"])
+            if dataset.size > nx * ny:                  # the curves of WaveMode NMA (one wave period per pixel)
+                continue
+            if re.fullmatch(r"[a-z0-9_]+", name) and "base_calibration_min" not in attrs:
+                continue                                # bookkeeping of the instrument (nma_interaction_min, ...)
             raw = np.asarray(dataset[...]).ravel()
             try:
                 low, high = float(attrs["base_calibration_min"]), float(attrs["base_calibration_max"])
