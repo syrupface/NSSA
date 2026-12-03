@@ -1,5 +1,14 @@
 # Change log
 
+## 1.1.1 (December 3, 2026)
+
+Needs NSFopen 2.5.1.
+
+### Fixed
+- **Force curves of .nhf files** came out about 1e-8 too small (NSFopen converted the deflection to force twice), so
+  their forces, moduli and maps were wrong. .nid files were not affected. The spring constant and sensitivity set in
+  the Calibration group now apply to .nhf files too.
+
 ## 1.1.0 (November 8, 2026)
 
 Needs NSFopen 2.5.0.

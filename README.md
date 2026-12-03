@@ -33,7 +33,7 @@ is `app_NSSA/MANUAL.md`, also on the Help page of the program (F1). As a PDF wit
 
 ## Running from the source code
 
-Needs Python 3.10 or newer and NSFopen 2.5.0 or newer, which `requirements.txt` installs:
+Needs Python 3.10 or newer and NSFopen 2.5.1 or newer, which `requirements.txt` installs:
 
 ```
 pip install -r requirements.txt
@@ -100,7 +100,7 @@ on the first start until the .exe and the installer are signed with a code signi
 | `widgets.py`, `plot_style.py` | input widgets, the dark and light look of the graphs |
 
 The computations (operations, measurements, fits, grains, ISO profile analysis, channel arithmetic) are NSFopen's
-(`NSFopen.process`, NSFopen >= 2.5.0), so scripts and the app give the same numbers; the app's files of the same names
+(`NSFopen.process`, NSFopen >= 2.5.1), so scripts and the app give the same numbers; the app's files of the same names
 re-export them and add only display helpers. `pipeline.py` and `imgdata.py` contain no GUI code either. A new operation
 is one function with the `@_op("group.name", "Label", **defaults)` decorator in NSFopen's `process/ops.py` plus a button
 in `panels.py`; macros, undo and batch work automatically. `tests/gui_smoke.py` and `tests/gui_panels.py` write screenshots of the window for a visual check.

@@ -3,7 +3,7 @@
 
 #ifndef AppVersion
   ; only when this script is compiled by hand: build.bat passes appinfo.VERSION. Keep the two the same.
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 #define AppName "NSF Surface and Spectroscopy Analyzer"
 #define AppShort "NSSA"
