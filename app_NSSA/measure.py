@@ -1,4 +1,4 @@
-""" Measurements on an image: statistics, line profiles, power spectra, bearing curve, critical dimension, step heights. The computations are NSFopen's (NSFopen.process.measure, NSFopen >= 2.3.0) and are re-exported here; this
+""" Measurements on an image: statistics, line profiles, power spectra, bearing curve, critical dimension, step heights. The computations are NSFopen's (NSFopen.process.measure) and are re-exported here; this
 module only adds what the app shows: the tables of the critical dimension and step height results and the measurement chosen under a profile. """
 
 import math
