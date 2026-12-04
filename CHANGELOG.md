@@ -29,7 +29,9 @@ Needs NSFopen 2.6.0 (not released yet: install it from the NSFopen folder).
   from the height), since the scanner stands still within a period; pull-off distance in tip position.
 - WaveMode NMA: **Take the ringing out of the approach** (on for NMA): the previous period's ringing is fitted and
   subtracted from the approach before its baseline, contact point and snap-in. The contact point of NMA curves is the
-  start of the steep rise. Elastic fits take at least 10 points (stiff contacts sampled by few points).
+  start of the steep rise (from the last time the force passes 20 % of the maximum, so ringing before the contact,
+  with the ringing left in the approach, does not move it to the start). Elastic fits take at least 10 points (stiff
+  contacts sampled by few points).
 - Grids measured line by line (not as a snake) are mapped correctly.
 - **Spectroscopy and VEA maps: color map and color range** (right-click a map), like images: percentiles, full range,
   ± 3 σ or manual; per map, and used by the report.
