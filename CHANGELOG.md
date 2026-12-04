@@ -19,7 +19,10 @@ Needs NSFopen 2.6.0 (not released yet: install it from the NSFopen folder).
 - **Ringing Mode** (curves with a time channel, on by default for NMA): restored adhesion, pull-off neck height,
   disconnection distance, disconnection energy loss, the heights at the zero-force, pull-off and disconnection points,
   and the ringing frequency, Q, amplitude and fit R². *Frequency and Q from the map* fixes them to the map's medians.
-  New X axis **Time** shows the ringing fit and the points.
+  New X axis **Time** shows the ringing fit and the points. **Release** (snap, gradual or still attached),
+  **release time** and **residual force**: curves whose force creeps back to zero after the pull-off (sticky polymers)
+  are followed into the next period instead of failing, and the ones that never let go still get the residual force
+  and neck height.
 - Adhesion and snap-in force come from the first attractive dip next to the contact: ringing (WaveMode NMA) deeper
   than the pull-off no longer becomes the adhesion. Ordinary curves give the same values as before.
 - WaveMode NMA: no heights from the curves (contact point (piezo), height (contact), the Ringing Mode heights, Thin:

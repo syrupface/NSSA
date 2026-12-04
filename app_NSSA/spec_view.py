@@ -83,8 +83,12 @@ TIME_AXIS = ("time", "Time")             # x axis of curves with a time channel 
 RINGING_HELP = ("Ringing Mode (Dokukin and Sokolov 2017): the free ringing after the pull-off is fitted (a damped "
                 "cosine) and its envelope, followed back in time, gives where the tip really let go: the restored "
                 "adhesion (the force at the disconnection), the pull-off neck height and disconnection distance (how "
-                "far the tip pulled the surface, and the molecules on it), the disconnection energy loss. Needs "
-                "unfiltered fast curves (WaveMode NMA). See the points on X axis: Time.")
+                "far the tip pulled the surface, and the molecules on it), the disconnection energy loss. The release "
+                "is a snap (the tip lets go within one ringing cycle of the pull-off: brittle, glassy), gradual (a "
+                "sticky neck holds on and lets go later with less force; the release time says how long) or still "
+                "attached (the force has not come back to zero by the end: only the residual force and the neck "
+                "height). For WaveMode NMA the search goes on into the next period. Needs unfiltered fast curves "
+                "(WaveMode NMA). See the points on X axis: Time.")
 
 
 POISSON_HELP = ("Poisson ratio ν of the sample (E = E* (1 - ν²) for a rigid tip; between 0 and 0.5):\n"
@@ -156,6 +160,11 @@ def draw_force_time(ax, curve: sp.ForceCurve, segments: set, title: str = ""):
             if key in detail:
                 ax.plot([detail[key] * 1e6], [force * 1e9], marker, color=plot_style.HIGHLIGHT, ms=7, mfc="none",
                         mew=1.6, label=label)
+        if "release" in detail:
+            ax.text(0.98, 0.04, f"{sp.ringing.RELEASES[detail['release']]} release: lets go "
+                    f"{detail['release_time'] * 1e6:.3g} µs after the pull-off, with "
+                    f"{detail['restored'] * 1e9:.3g} of {detail['adhesion'] * 1e9:.3g} nN",
+                    transform=ax.transAxes, ha="right", va="bottom", fontsize=8, color=plot_style.MUTED)
     elif curve.ringing_error:
         ax.text(0.98, 0.04, curve.ringing_error, transform=ax.transAxes, ha="right", va="bottom", fontsize=8,
                 color=plot_style.MUTED)

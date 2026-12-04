@@ -1057,9 +1057,23 @@ measured force at the **disconnection** point. Values (tip positions, so the ben
 | disconnection energy loss | (adhesion² - restored adhesion²) / 2k: lost between the pull-off and the disconnection |
 | zero-force, adhesion, disconnection height | the piezo height at these points (like *height (contact)*) |
 | ringing frequency, Q, amplitude, fit R² | of the fitted ringing |
+| release time | from the pull-off to the disconnection: how long the neck held on |
+| release | 0 snap (lets go within one ringing cycle of the pull-off), 1 gradual, 2 still attached |
+| residual force | the pull still on the tip at the end of the retract (mean of its last tenth after the pull-off) |
 
 A brittle contact lets go at the pull-off: restored adhesion = adhesion, no neck. A sticky one (soft polymers) holds
 on: on the SBS-PS example the soft domains pull off at about 20 nN but let go at about 1 nN after 5-10 nm of neck.
+
+**Snap, gradual or still attached.** A sticky, viscous contact may not let go within the retract: after the pull-off
+the force only creeps back towards zero, with no ringing in the retract. For NMA the search for the ringing goes on
+into the start of the next period, where these curves usually let go (with a small ringing). The **release** map sorts
+the curves: *snap* (0, the tip jumps off within one ringing cycle and rings strongly: glassy), *gradual* (1, a neck
+that holds on for the **release time** and lets go with a small restored adhesion: soft, sticky) and *still attached*
+(2, the force has not come back to zero by the end of the data: no ringing values, but the residual force and the
+neck height; the force-time plot says how long after the pull-off it still pulled). On the WM_NMA_polymers_1 example
+the matrix lets go gradually about 19 µs after an 18 nN pull-off with about 0.3 nN, the round domains snap within
+about 1 µs; before, the gradual curves (60 % of the map) had no Ringing Mode values. The force-time plot names the
+release of the curve.
 
 **Ringing frequency** and **Q** (0: fitted for every curve). They belong to the cantilever, so they should be the
 same everywhere: analyze once with both at 0, then **Frequency and Q from the map** sets them to the medians of the

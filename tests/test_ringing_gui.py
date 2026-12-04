@@ -64,6 +64,7 @@ def test_ringing_group_values_and_time_view(window):
     assert ax.get_xlabel() == "time [µs]"
     labels = [line.get_label() for line in ax.get_lines()]
     assert {"retract", "ringing fit", "envelope", "pull-off", "disconnection"} <= set(labels)
+    assert any(text.get_text().endswith("nN") and "release: lets go" in text.get_text() for text in ax.texts)
     # saved and restored with the other settings (settings files, batch)
     saved = page.batch_settings()
     frequency = page._ring_frequency.value()
