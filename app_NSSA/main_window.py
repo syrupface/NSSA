@@ -419,6 +419,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pages = QtWidgets.QTabWidget()
         self._pages.addTab(central, "Image")
         self._pages.addTab(self._spectroscopy, "Spectroscopy")
+        from vea_view import VEAView
+        self._vea = VEAView(self._spectroscopy)                  # a secondary page of the Spectroscopy tab
+        self._vea.status.connect(lambda text: self.statusBar().showMessage(text, 8000))
+        self._vea.message.connect(lambda title, text: self._notify(title, text))
+        self._pages.addTab(self._vea, "VEA")
+        self._vea.available.connect(lambda on: self._pages.setTabVisible(self._pages.indexOf(self._vea), on))
+        self._pages.setTabVisible(self._pages.indexOf(self._vea), False)
         self._pages.addTab(self._view3d, "3D View")
         self._pages.addTab(help_page, "Help")
         self.setCentralWidget(self._pages)
@@ -743,7 +750,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if not self._spectroscopy.open_file(path):
                 return False
             self._remember_file(path)
-            self._pages.setCurrentWidget(self._spectroscopy)
+            self._pages.setCurrentWidget(self._vea if self._vea.spec is not None else self._spectroscopy)
             if path.suffix.lower() == ".nhf":                     # images only from image measurements (the grid of
                 try:                                              # a spectroscopy measurement has a scan range too)
                     if not any(kind.startswith("image") or kind == spectroscopy.NMA_TYPE

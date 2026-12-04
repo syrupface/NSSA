@@ -388,6 +388,6 @@ def test_window_notch_from_spectrum_click_removes_the_streak(window):
 
 
 def test_help_page_shows_the_manual(window):
-    page = window._pages.widget(3)
+    page = window._pages.widget(window._pages.count() - 1)      # the last page
     text = page.toPlainText()
     assert "NSF Surface and Spectroscopy Analyzer (NSSA) - User Manual" in text and "Quick start" in text and "Sdr" in text

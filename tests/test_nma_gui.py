@@ -71,6 +71,8 @@ def test_nma_file_opens_in_both_tabs(window, tmp_path):
     assert page.spec.nma is not None and page.spec.grid == (4, 3) and page.spec.n_curves == 12
     assert page._nma_scan.isVisibleTo(page) and page._nma_scan.value() == "Forward"
     assert page.force_settings().retract_baseline == "approach"
+    assert "map" not in page._thickness_mode.keys()            # no heights in NMA curves
+    assert page.force_settings().approach_ringing                # the previous period's ringing out of the approach
     assert "WaveMode NMA" in page._file_label.text()
     assert page.maps.images and all(extent == (0.0, 1e-6, 0.0, 1e-6) for _, extent, _ in page.maps.images.values())
     page._model.set_value("hertz")

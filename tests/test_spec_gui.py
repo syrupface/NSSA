@@ -13,8 +13,9 @@ from test_spectroscopy import EXAMPLE, needs_example, synthetic_iv, synthetic_ma
 
 def test_tab_order(window):
     assert [window._pages.tabText(i) for i in range(window._pages.count())] == \
-        ["Image", "Spectroscopy", "3D View", "Help"]
+        ["Image", "Spectroscopy", "VEA", "3D View", "Help"]
     assert window._pages.widget(1) is window._spectroscopy
+    assert not window._pages.isTabVisible(2)                 # VEA: only for files with a VEA sweep
 
 
 @needs_example

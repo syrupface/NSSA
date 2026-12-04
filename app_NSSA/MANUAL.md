@@ -9,7 +9,7 @@ a recorded operation: it can be undone, saved as a *macro* and replayed on other
 5 Mask - 6 Filter - 7 Glitch correction - 8 Rescale (8a Open-loop XY correction from the position sensors, 8b Resample pixels) - 9 Statistics
 (9a Histogram fits) - 10 Line cut - 11 Spectra - 12 Grains (tool) - 13 Stitching - 13a Combine channels (lateral force) - 13b 3D view - 13c Lattice -
 13d Curvature - 13e Terrace analysis - 14 Macros and batch - 15 Export (15a Report) - 16 Files and limits - 17 Spectroscopy (17a Force curves,
-17b I-V curves, 17c Analyze and Export, 17d Report, settings and batch, 17e WaveMode NMA, 17f Ringing Mode)
+17b I-V curves, 17c Analyze and Export, 17d Report, settings and batch, 17e WaveMode NMA, 17f Ringing Mode, 17g VEA)
 
 ---
 
@@ -850,8 +850,8 @@ materials. Unknown: 0.3 for hard, 0.5 for soft samples (E changes by at most abo
    contact point). *Zoom to the contact* shows the contact region; off, the whole curve.
 
 **Values of every curve (no model)**: max force, contact point (piezo Z) and *height (contact)* (its negative: the
-topography of a force map), max indentation, snap-in force (attraction on the approach), slope of the top half of the
-approach (N/m: the stiffness of cantilever and sample in series), adhesion (minimum retract) (the measured adhesion: the minimum of the retract curve; JKR and DMT also give *adhesion (fit)*, the pull-off force of the model), pull-off
+topography of a force map), max indentation, snap-in force (the attraction just before the contact on the approach), slope of the top half of the
+approach (N/m: the stiffness of cantilever and sample in series), adhesion (minimum retract) (the measured adhesion: the minimum of the retract's first attractive dip after the contact. Free ringing after a clean pull-off (WaveMode NMA) can swing lower than the pull-off itself; a dip ends when the force swings back above zero by more than half its depth, so those later troughs are not taken; JKR and DMT also give *adhesion (fit)*, the pull-off force of the model), pull-off
 distance (piezo retraction from the contact point to the pull-off), adhesion energy (area below zero of the retract),
 dissipated energy (area between approach and retract).
 
@@ -1012,6 +1012,23 @@ How a period becomes a force curve (NSFopen, as in Nanosurf's own analysis scrip
 | Approach / retract | the period is cut at the closest approach (the minimum of the free wave): the approach before it, the retract after it |
 | *NMA deflection*, *Time* | the measured deflection (the tip position) and the time within the period, to plot |
 
+**No heights from the curves.** The scanner stands still within a period: only the cantilever moves. Positions
+along the free wave are not heights of the sample, so *contact point (piezo)*, *height (contact)* and the Ringing Mode
+zero-force, adhesion and disconnection heights are left out for NMA files, and *Thin: from the height* is not
+offered. The height of every pixel is the *Topography* image. **Pull-off distance** is measured in tip position for NMA
+files: from the contact point of the approach to the pull-off, with the bending of the cantilever taken out. It is
+negative where the tip lets go below the point where it first touched (a sample that has not yet recovered from the
+indentation, typical of soft polymers).
+
+**The ringing in the approach.** The cantilever rings after the pull-off, and because the wave repeats, this ringing
+goes on into the approach of the next period (the same pixel) until the tip touches: a wave of a few nN on the
+approach, which upsets its baseline, contact point and snap-in force. **Take the ringing out of the approach** (group
+*Ringing Mode*, on for NMA files) fits the ringing on the retract (as for the Ringing Mode values), follows it into the
+approach and subtracts it up to the contact; the approach baseline is fitted after that. X axis *Time* shows the
+measured approach faintly behind the corrected one. The contact point of NMA curves is the start of the steep rise of
+the force (the low point before it passes 20 % of the maximum): a slow drift above zero before the contact, common on
+these curves, would move the last zero crossing far forward.
+
 **Scan** (under the file name): the curves of the *Forward* or the *Backward* scan lines. **Retract baseline**
 (*Processing*, Advanced) is set to **The approach baseline** for NMA files: the end of a period comes right after the
 pull-off, so the far end of the retract is often still pulled by the sample, and a baseline fitted there would shift the
@@ -1055,3 +1072,40 @@ three points (zero force, pull-off, disconnection); for NMA also the start of th
 Notes: the curves must not be filtered (Processing: *Filter* none) and the ringing must be resolved (at least about
 3 samples per cycle; the NMA example: 3 MHz sampling, 430 kHz ringing). Where the ringing is weak (low *ringing
 amplitude* or *ringing fit R²*) the restored adhesion is uncertain: mask those curves (*Mask where* ringing fit R²).
+
+### 17g. VEA (visco-elastic analysis, AFM-DMA)
+
+**VEA** is Nanosurf's name for dynamic mechanical analysis with the AFM. At every spec point the tip indents the sample
+(*Advance to Setpoint*), may wait, and then a small sine modulation is swept over frequencies (*VEA Sweep*) before the
+retract. When the file in the Spectroscopy tab has a VEA sweep, the tab **VEA** appears next to it and is shown. The two
+tabs always show the same point.
+
+**The static fit comes from the Spectroscopy tab.** Contact model, tip shape and radius, Poisson ratio, spring constant,
+deflection sensitivity and baseline are set there; the fit of the advance curve gives the contact point, from which the
+indentation of the sweep is measured. Without a fit there is no VEA result.
+
+**How.** In every frequency step the central part (*Sine fit portion*, 40 %) of the deflection and the indentation is
+fitted with a sine at the known frequency (lock-in by linear least squares). The ratio of their complex amplitudes is the
+response r; the contact stiffness is k r, and with the contact geometry at the mean indentation of the step it gives
+the complex modulus: E* = k r / g'(δ) (for a sphere g' = 2a = 2√(Rδ)), E = (1 - ν²) E*. **E'** (storage, elastic) and
+**E''** (loss, viscous) are its real and imaginary part, **tan δ = E''/E'**. JKR uses the contact radius of the JKR fit.
+
+| Modulation (from the file) | Response | Calibration file |
+|---|---|---|
+| Piezo-Modulation | deflection / indentation | optional: removes the hydrodynamic drag |
+| Force-Modulation | deflection / indentation | not used |
+| CleanDrive Modulation | calibration deflection / deflection - 1 | required |
+
+**Calibration (free cantilever).** A sweep of the cantilever away from the sample, in the same medium and with the same
+frequencies. For Piezo-Modulation the drag of the liquid on the cantilever otherwise looks like loss: on the Alcon
+example it roughly halves E'' at 100 Hz.
+
+**Options.** *Z delay*: delay of the Z signal behind the deflection (removed from the indentation). *Use the reference
+channel*: the phase of the excitation (Analyzer 2 Reference) is removed from both signals, which makes sample and
+calibration comparable (needed for CleanDrive). *Low-pass* (Butterworth at 2f on the raw data) and *Smooth*
+(Savitzky-Golay over the frequencies) for noisy sweeps.
+
+**Views.** *Moduli*: E', E'' (log frequency) and tan δ. *Transient*: force and indentation of one step; the solid part is
+the part demodulated, so a lead of the force over the indentation is the loss seen directly. *Table*: all values per
+frequency. *Map* (grids, after *Analyze all points*): E', E'', tan δ, mean indentation or phase at one frequency.
+*Export CSV*: every point and frequency.

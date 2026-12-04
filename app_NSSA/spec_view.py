@@ -130,6 +130,10 @@ def draw_force_time(ax, curve: sp.ForceCurve, segments: set, title: str = ""):
     """ Force against time: the curve, the fitted free ringing and its envelope, and the Ringing Mode points
         (zero force, pull-off, disconnection). """
     shown = False
+    removed = getattr(curve, "approach_ringing", None)
+    if removed is not None and curve.approach is not None and curve.approach.t is not None and "approach" in segments:
+        ax.plot(curve.approach.t * 1e6, (curve.approach.force + removed) * 1e9, ".-", ms=2, lw=0.6,
+                color=COLORS["approach"], alpha=0.35, label="approach as measured")
     for name in ("approach", "retract"):
         data = getattr(curve, name)
         if data is not None and data.t is not None and name in segments:
@@ -287,6 +291,8 @@ class SpectroscopyPage(QtWidgets.QWidget):
     maps_to_image = Signal(object)               # an imgdata.ImageFile with the result maps
     show_3d = Signal(object, str)                # the result maps and the value to color the topography with
     advanced_changed = Signal(bool)              # Basic / Advanced clicked here (the window switches both pages)
+    loaded = Signal()                            # a file (or curves made from arrays) is shown
+    curve_selected = Signal(int)                 # the curve shown changed (0-based)
 
     def __init__(self, settings: Optional[QtCore.QSettings] = None):
         super().__init__()
@@ -355,6 +361,12 @@ class SpectroscopyPage(QtWidgets.QWidget):
         self._ringing_on = QtWidgets.QCheckBox("Ringing Mode values (after the pull-off)")
         self._ringing_on.setToolTip(RINGING_HELP)
         self._ringing_on.toggled.connect(lambda _: self._changed())
+        self._approach_ringing = QtWidgets.QCheckBox("Take the ringing out of the approach")
+        self._approach_ringing.setToolTip("Periodic curves (WaveMode NMA): the ringing after the pull-off goes on "
+                                          "into the approach of the next period until the tip touches. Fitted on "
+                                          "the retract and taken out of the approach before its baseline, contact "
+                                          "point and snap-in are found. On for NMA files")
+        self._approach_ringing.toggled.connect(lambda _: self._changed())
         self._ring_frequency = SciEdit("Ringing frequency", "Hz", 0.0, 0.0,
                                        tooltip="Of the free cantilever near the surface. 0: fitted for every curve "
                                                "(slower; noisy where the ringing is weak)")
@@ -430,7 +442,8 @@ class SpectroscopyPage(QtWidgets.QWidget):
                                       self._max_force, _row(self._op_lower, self._op_upper),
                                       _row(self._thickness_mode, self._bonded), _row(self._thickness, self._substrate),
                                       self._substrate_button, self._model_help))
-        self._ringing_group = _group("Ringing Mode", self._ringing_on, _row(self._ring_frequency, self._ring_q),
+        self._ringing_group = _group("Ringing Mode", self._ringing_on, self._approach_ringing,
+                                     _row(self._ring_frequency, self._ring_q),
                                      self._ring_from_map, self._ringing_help)
         self._ringing_group.setVisible(False)
         force_layout.addWidget(self._ringing_group)
@@ -688,6 +701,7 @@ class SpectroscopyPage(QtWidgets.QWidget):
             filter=self._filter.value(), window=self._window.value(), baseline=self._baseline.value(),
             baseline_from=self._base_from.value(), baseline_to=self._base_to.value(),
             retract_baseline=self._retract_baseline.value(), ringing=self._ringing_on.isChecked(),
+            approach_ringing=self._approach_ringing.isChecked() and self._approach_ringing.isEnabled(),
             ringing_frequency=self._ring_frequency.value(), ringing_q=self._ring_q.value(), model=self._model.value(),
             shape=self._shape.value(), radius=self._radius.value(), half_angle=self._angle.value(),
             poisson=self._poisson.value(), fit_segment=self._fit_segment.value(),
@@ -757,9 +771,14 @@ class SpectroscopyPage(QtWidgets.QWidget):
             # Ringing Mode: for curves with a time channel; on by default for WaveMode NMA
             self._has_time = has_time(spec)
             self._ringing_on.setChecked(spec.nma is not None)
+            periodic = math.isfinite(getattr(spec, "period", math.nan))
+            self._approach_ringing.setEnabled(periodic)
+            self._approach_ringing.setChecked(periodic)
             self._ring_frequency.set_value(0.0)
             self._ring_q.set_value(0.0)
             self._x_axis.set_entries(sp.X_AXES + ([TIME_AXIS] if self._has_time else []))
+            # WaveMode NMA: the curves have no heights (the scanner stands still within a period)
+            self._thickness_mode.set_entries(THICKNESS_MODES if spec.x_is_piezo else THICKNESS_MODES[:2])
             self._apply_mode()
             self._nma_scan.setVisible(spec.nma is not None)
             if spec.nma is not None:
@@ -791,6 +810,7 @@ class SpectroscopyPage(QtWidgets.QWidget):
         self._fill_results()
         self.refresh()
         self.status.emit(f"Opened {path.name}: {spec.n_curves} spectroscopy curves")
+        self.loaded.emit()
         return True
 
     @staticmethod
@@ -965,7 +985,10 @@ class SpectroscopyPage(QtWidgets.QWidget):
         if self.spec is None:
             return
         n = min(max(int(n), 0), self.spec.n_curves - 1)
+        changed = n != getattr(self, "current", None)
         self.current = n
+        if changed:
+            self.curve_selected.emit(n)
         if self._curve_number.value() != n + 1:
             self._curve_number.blockSignals(True)
             self._curve_number.set_value(n + 1)
@@ -1500,6 +1523,7 @@ class SpectroscopyPage(QtWidgets.QWidget):
                      ("Baseline", f"{dict(sp.BASELINES)[s.baseline]}, {s.baseline_from:g}-{s.baseline_to:g} % of "
                                   "the range from the far end" + (", the approach's also for the retract"
                                                                   if s.retract_baseline == "approach" else "")),
+                     *([("Approach", "the ringing of the previous period taken out")] if s.approach_ringing else []),
                      *([("Ringing Mode", "frequency and Q " + ("fitted for every curve" if not (s.ringing_frequency > 0
                                                                                               and s.ringing_q > 0)
                                                               else f"{s.ringing_frequency / 1e3:.4g} kHz, "
@@ -1645,6 +1669,8 @@ class SpectroscopyPage(QtWidgets.QWidget):
                     widget.set_value(float(force[name]))
             if force.get("retract_baseline") in self._retract_baseline.keys():
                 self._retract_baseline.set_value(force["retract_baseline"])
+            if "approach_ringing" in force:
+                self._approach_ringing.setChecked(bool(force["approach_ringing"]))
             if "ringing" in force:
                 self._ringing_on.setChecked(bool(force["ringing"]))
                 self._ring_frequency.set_value(float(force.get("ringing_frequency", 0.0)))

@@ -45,6 +45,7 @@ def test_ringing_group_values_and_time_view(window):
     page.load(ringing_map())
     assert page._ringing_group.isVisibleTo(page) and "time" in page._x_axis.keys()
     assert not page._ringing_on.isChecked()                 # on by default only for WaveMode NMA
+    assert not page._approach_ringing.isEnabled() and not page.force_settings().approach_ringing   # not periodic
     page._baseline.set_value("none")
     page._ringing_on.setChecked(True)
     settings = page.force_settings()

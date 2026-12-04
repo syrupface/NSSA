@@ -7,11 +7,24 @@ Needs NSFopen 2.6.0 (not released yet: install it from the NSFopen folder).
 - **WaveMode NMA** (`.nhf`, mode `wavemode_nma`): the images in the Image page, the curve of every pixel in the
   Spectroscopy page as a force map, with all models, masks, regions and maps. *Scan* chooses the forward or backward
   lines. The curve data of NMA files is no longer shown as images (it was cut into image-sized pieces before).
+- **VEA tab** (visco-elastic analysis, AFM-DMA): files with a VEA sweep get a VEA tab next to Spectroscopy. Storage
+  and loss modulus and loss tangent against frequency for Piezo-, Force- and CleanDrive Modulation, with the static fit
+  of the Spectroscopy tab, a calibration file (drag, CleanDrive), Z delay, reference channel, transient view, table,
+  maps of grids and CSV export.
+- **Fixed: forces of .nhf spectroscopy files** were about 1e-8 too small (the deflection was converted to force twice);
+  the spring constant and sensitivity set in the Calibration group now apply to .nhf files too.
 - **Retract baseline** (Processing): the retract can use the approach baseline; set for NMA files.
 - **Ringing Mode** (curves with a time channel, on by default for NMA): restored adhesion, pull-off neck height,
   disconnection distance, disconnection energy loss, the heights at the zero-force, pull-off and disconnection points,
   and the ringing frequency, Q, amplitude and fit R². *Frequency and Q from the map* fixes them to the map's medians.
   New X axis **Time** shows the ringing fit and the points.
+- Adhesion and snap-in force come from the first attractive dip next to the contact: ringing (WaveMode NMA) deeper
+  than the pull-off no longer becomes the adhesion. Ordinary curves give the same values as before.
+- WaveMode NMA: no heights from the curves (contact point (piezo), height (contact), the Ringing Mode heights, Thin:
+  from the height), since the scanner stands still within a period; pull-off distance in tip position.
+- WaveMode NMA: **Take the ringing out of the approach** (on for NMA): the previous period's ringing is fitted and
+  subtracted from the approach before its baseline, contact point and snap-in. The contact point of NMA curves is the
+  start of the steep rise. Elastic fits take at least 10 points (stiff contacts sampled by few points).
 - Grids measured line by line (not as a snake) are mapped correctly.
 
 ## 1.1.0 (November 8, 2026)
