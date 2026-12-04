@@ -1,4 +1,4 @@
-""" Grain (particle) analysis. The computations are NSFopen's (NSFopen.process.grains, NSFopen >= 2.3.0) and are re-exported here; this
+""" Grain (particle) analysis. The computations are NSFopen's (NSFopen.process.grains) and are re-exported here; this
 module only adds what the app shows: the CSV rows and the display units of the grain table. """
 
 import math

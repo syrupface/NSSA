@@ -27,7 +27,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 import appinfo
 
-from NSFopen.process import colormaps as _shared      # NSFopen >= 2.4
+from NSFopen.process import colormaps as _shared
 
 NANOSURF = tuple(_shared.names())                      # the Nanosurf maps and BlueBlackRed
 ALIASES = dict(_shared.ALIASES)

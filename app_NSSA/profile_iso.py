@@ -1,4 +1,4 @@
-""" Roughness and waviness of a line profile after ISO 21920 with the Gaussian filter of ISO 16610-21. The computations are NSFopen's (NSFopen.process.profile_iso, NSFopen >= 2.3.0) and are re-exported here; this
+""" Roughness and waviness of a line profile after ISO 21920 with the Gaussian filter of ISO 16610-21. The computations are NSFopen's (NSFopen.process.profile_iso) and are re-exported here; this
 module only adds what the app shows: the parameter table in display units. """
 
 import math

@@ -991,7 +991,7 @@ python main.py --spectroscopy settings.json a.nid b.nhf --out results --step 4 -
 sensitivity saved with the settings. The exit code is 1 if a file failed.
 
 **Scripts**: the calculations (contact models, force curve processing, results, I-V) are NSFopen's
-(`NSFopen.process.contact`, `spectroscopy`, `iv`, NSFopen 2.4 or newer), so a script and the app give the same
+(`NSFopen.process.contact`, `spectroscopy`, `iv`; the version `requirements.txt` names), so a script and the app give the same
 numbers. Example (`from NSFopen.process import spectroscopy`): `spec = spectroscopy.SpecFile("map.nid")`,
 `results = spectroscopy.ForceAnalysis(spec, spectroscopy.ForceSettings(model="hertz", radius=10e-9)).run()`,
 `results.statistics()`, `results.write_csv("out.csv")`.

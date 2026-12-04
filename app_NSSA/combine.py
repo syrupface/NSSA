@@ -1,4 +1,4 @@
-""" Arithmetic of two channels (e.g. friction from the forward and backward lateral force). The computations are NSFopen's (NSFopen.process.combine, NSFopen >= 2.3.0) and are re-exported here; this
+""" Arithmetic of two channels (e.g. friction from the forward and backward lateral force). The computations are NSFopen's (NSFopen.process.combine) and are re-exported here; this
 module only adds what the app shows: the default name of a combined channel. """
 
 from NSFopen.process.combine import *            # noqa: F401,F403  (the functions, classes and constants)
