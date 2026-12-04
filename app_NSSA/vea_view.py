@@ -16,6 +16,7 @@ import plot_style
 import spectroscopy as sp
 import vea
 from plots import PlotBase
+import spec_maps
 from spec_maps import _scaled
 from widgets import ComboEdit, SciEdit
 
@@ -177,20 +178,36 @@ class VEAPlot(PlotBase):
         draw_transient(ax, *args, **kwargs)
         self.canvas.draw_idle()
 
-    def show_map(self, values: np.ndarray, extent, label: str, title: str):
+    def show_message(self, text: str):
         ax = self.new_axes()
-        image = ax.imshow(values, origin="lower", extent=extent, cmap=plot_style.DEFAULT_COLORMAP, aspect="equal")
+        ax.text(0.5, 0.5, text, transform=ax.transAxes, ha="center", va="center", wrap=True)
+        ax.set_axis_off()
+        self.canvas.draw_idle()
+
+
+class VEAMapPlot(spec_maps.ColorMenu, VEAPlot):
+    """ The map of a VEA value, with Color map and Color range in its right-click menu. """
+
+    def __init__(self):
+        super().__init__()
+        self._init_color()
+
+    def show_message(self, text: str):
+        self.shown = None
+        super().show_message(text)
+
+    def show_map(self, values: np.ndarray, extent, label: str, title: str, scale: float = 1.0, unit: str = ""):
+        """ values: already multiplied by scale (the SI prefix of unit, shown on the color bar). """
+        ax = self.new_axes()
+        limits = self.display.limits(values, scale)
+        image = ax.imshow(values, origin="lower", extent=extent, cmap=self.display.cmap(plot_style.DEFAULT_COLORMAP),
+                          vmin=limits[0], vmax=limits[1], aspect="equal")
+        self.shown = (values, scale, unit, limits)
         bar = self.figure.colorbar(image, ax=ax)
         bar.set_label(label)
         ax.set_xlabel("x [µm]")
         ax.set_ylabel("y [µm]")
         ax.set_title(title)
-        self.canvas.draw_idle()
-
-    def show_message(self, text: str):
-        ax = self.new_axes()
-        ax.text(0.5, 0.5, text, transform=ax.transAxes, ha="center", va="center", wrap=True)
-        ax.set_axis_off()
         self.canvas.draw_idle()
 
 
@@ -296,12 +313,13 @@ class VEAView(QtWidgets.QWidget):
         t_layout.addWidget(self.transient_plot, 1)
         self.table = QtWidgets.QTableWidget()
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        self.map_plot = VEAPlot()
+        self.map_plot = VEAMapPlot()
+        self.map_plot.on_display_changed = self._show_map
         self._map_quantity = ComboEdit("Show", [(k, label) for k, label, _ in QUANTITIES + FIT_QUANTITIES],
                                        "storage")
         self._map_frequency = ComboEdit("at", [], "")
-        for combo in (self._map_quantity, self._map_frequency):
-            combo.value_changed.connect(lambda _: self._show_map())
+        self._map_quantity.value_changed.connect(lambda _: self._map_quantity_changed())
+        self._map_frequency.value_changed.connect(lambda _: self._show_map())
         maps = QtWidgets.QWidget()
         m_layout = QtWidgets.QVBoxLayout(maps)
         m_layout.addLayout(_row(self._map_quantity, self._map_frequency))
@@ -541,6 +559,12 @@ class VEAView(QtWidgets.QWidget):
         except Exception as e:
             self.transient_plot.show_message(str(e))
 
+    def _map_quantity_changed(self):
+        """ A manual color range belonged to the old value (its unit): back to the full range. """
+        if self.map_plot.display.mode == "manual":
+            self.map_plot.display.mode = "full"
+        self._show_map()
+
     def _show_map(self):
         if self.spec is None or self.spec.grid is None:
             return
@@ -565,7 +589,7 @@ class VEAView(QtWidgets.QWidget):
         label, unit = next((label, unit) for k, label, unit in QUANTITIES + FIT_QUANTITIES if k == key)
         scale, unit = _scaled(grid, unit) if unit not in ("", "°", "Pa·s") else (1.0, unit)
         title = label if per_point else f"{label} at {config.frequencies()[step]:.4g} Hz"
-        self.map_plot.show_map(grid * scale, extent, f"{label} [{unit}]" if unit else label, title)
+        self.map_plot.show_map(grid * scale, extent, f"{label} [{unit}]" if unit else label, title, scale, unit)
 
     def summary(self) -> Optional[tuple]:
         """ (mean result, (storage sd, loss sd)) over the analyzed points, or None. """

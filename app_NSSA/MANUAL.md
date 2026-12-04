@@ -824,6 +824,10 @@ sample, or an image of the file: *Line offset* (the median of every line subtrac
 every line), *Plane*, *Polynomial 2*, *Polynomial 3* (a surface fitted to the whole map). The color bar says what was
 removed. The results, statistics, histogram, mask (*Mask range*, *Otsu*) and exports keep the measured values; the
 report shows the maps as displayed.
+**Color map and color range** (right-click a map, as for images): any color map (also your own and Gwyddion's) and
+the range: *1 - 99 %*, *0.1 - 99.9 %*, *Full range* (the default), *± 3 σ* or *Manual...* (min and max in the unit
+of the color bar). Every map keeps its own; choosing another value in a map brings a manual range back to the full
+range (the old one was in another unit). The report draws the maps with them. The same menu works on the VEA map.
 
 **Statistics**: N, mean, standard deviation, median, minimum and maximum of every value over **all curves**, the curves
 **inside** or **outside the mask** (*Curves*). **Histogram** of any value (*Histogram of*, or click a row of the

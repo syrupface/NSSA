@@ -1562,17 +1562,17 @@ class SpectroscopyPage(QtWidgets.QWidget):
         if spec.grid is not None:
             origin, mask_curves = self.maps.origin(), self.maps.mask
             for index, name in enumerate(self.maps.parameters()):
-                kind = self.maps.leveling(index)
+                kind, display = self.maps.leveling(index), self.maps.display(index)
                 if name.startswith("image:") and name[6:] in self.maps.images:
                     data, extent, unit = self.maps.images[name[6:]]
-                    content.maps.append((name[6:], lambda f, a, d=data, e=extent, u=unit, k=name[6:], g=kind: (
-                        spec_maps.draw_image(f, a, d, e, origin, k, u, spec.positions, self.current, mask_curves,
-                                             g))))
+                    content.maps.append((name[6:], lambda f, a, d=data, e=extent, u=unit, k=name[6:], g=kind,
+                                         c=display: (spec_maps.draw_image(f, a, d, e, origin, k, u, spec.positions,
+                                                                          self.current, mask_curves, g, c))))
                 elif self.results is not None and name:
                     values, view, unit = self.results.map(name), self.results.view(), self.results.units.get(name, "")
                     content.maps.append((name, lambda f, a, v=values, w=view, u=unit, k=name, m=self.maps.mask_map(),
-                                         g=kind: spec_maps.draw_map(f, a, v, w, origin, k, u, self.current, m,
-                                                                     "#b45309", g)))
+                                         g=kind, c=display: spec_maps.draw_map(f, a, v, w, origin, k, u,
+                                                                               self.current, m, "#b45309", g, c)))
         if self.results is not None:
             content.stats_title = f"Statistics: {self._stats_region._combo.currentText().lower()}"
             content.stats_headers = ["Parameter", "N", "Mean", "Std", "Median", "Min", "Max"]

@@ -3,6 +3,7 @@ value), the current curve marked on all of them, and a mask of curves drawn on a
 or made from a value (range, Otsu threshold). The mask selects the curves of the statistics, the histogram and the
 exports. """
 
+import dataclasses
 import math
 from typing import Optional
 
@@ -14,7 +15,7 @@ from PySide6.QtCore import Signal
 
 import plot_style
 import spectroscopy as sp
-from plots import PlotBase
+from plots import PlotBase, add_colormap_menu, add_range_menu, color_limits
 from widgets import ComboEdit, SciEdit
 
 LAYOUTS = [("1", "1 map"), ("2", "2 maps"), ("3", "3 maps"), ("4", "4 maps (2 × 2)")]
@@ -81,6 +82,85 @@ def _scaled(values: np.ndarray, unit: str) -> tuple:
         return 1.0, unit
 
 
+@dataclasses.dataclass
+class ColorDisplay:
+    """ Color map and color range of a map (plots.RANGE_MODES). colormap '': the default of the kind of map.
+        low, high: the manual range in the unit of the values (Pa, not kPa). """
+    colormap: str = ""
+    mode: str = "full"
+    low: float = 0.0
+    high: float = 1.0
+
+    def cmap(self, default: str):
+        name = self.colormap if self.colormap in matplotlib.colormaps else default
+        return matplotlib.colormaps[name].with_extremes(bad="#9a9a9a")    # gray: no value (fit failed, left out)
+
+    def limits(self, values: np.ndarray, scale: float = 1.0) -> tuple:
+        """ (vmin, vmax) of values that are already multiplied by scale (the SI prefix shown). """
+        return color_limits(values, self.mode, (self.low * scale, self.high * scale))
+
+
+class ManualRangeDialog(QtWidgets.QDialog):
+    """ Min and max of the color range, in the unit shown on the color bar. """
+
+    def __init__(self, parent, low: float, high: float, unit: str):
+        super().__init__(parent)
+        self.setWindowTitle("Color range")
+        self.low = SciEdit("Min", unit, low, precision=5, use_prefix=False)
+        self.high = SciEdit("Max", unit, high, precision=5, use_prefix=False)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QtWidgets.QVBoxLayout(self)
+        for widget in (self.low, self.high, buttons):
+            layout.addWidget(widget)
+
+
+class ColorMenu:
+    """ Mixin of a PlotBase that draws a map: Color map and Color range in its right-click menu. The plot records
+        what it drew in shown = (values as drawn, scale of the SI prefix, unit label, (vmin, vmax)) and calls
+        on_display_changed() (set by the owner) to draw again. """
+
+    def _init_color(self):
+        self.display = ColorDisplay()
+        self.shown = None
+        self.on_display_changed = None
+
+    def _extend_menu(self, menu: QtWidgets.QMenu):
+        super()._extend_menu(menu)
+        if self.shown is None:
+            return
+        menu.addSeparator()
+        add_colormap_menu(menu, self.display.colormap or self.default_colormap(), self.set_display_colormap)
+        add_range_menu(menu, self.display.mode, self.set_display_range, "...")
+
+    def default_colormap(self) -> str:
+        return plot_style.DEFAULT_COLORMAP
+
+    def set_display_colormap(self, name: str):
+        self.display.colormap = name
+        self._display_changed()
+
+    def set_display_range(self, mode: str, low: Optional[float] = None, high: Optional[float] = None):
+        """ A range mode of plots.RANGE_MODES; 'manual' without low and high asks for them (in the shown unit). """
+        if mode == "manual" and (low is None or high is None):
+            if self.shown is None:
+                return
+            _, scale, unit, (vmin, vmax) = self.shown
+            dialog = ManualRangeDialog(self, vmin, vmax, unit)
+            if dialog.exec() != QtWidgets.QDialog.Accepted:
+                return
+            low, high = dialog.low.value() / scale, dialog.high.value() / scale
+        if mode == "manual":
+            self.display.low, self.display.high = float(low), float(high)
+        self.display.mode = mode
+        self._display_changed()
+
+    def _display_changed(self):
+        if self.on_display_changed is not None:
+            self.on_display_changed()
+
+
 def half_steps(extent: tuple, grid: tuple) -> tuple:
     """ Half the distance between two curves in x and y (one value for both if the grid has a single line). """
     x0, x1, y0, y1 = extent
@@ -94,9 +174,11 @@ def half_steps(extent: tuple, grid: tuple) -> tuple:
 
 def draw_map(figure, ax, values: np.ndarray, view: sp.MapView, origin: tuple, name: str, unit: str,
              current: Optional[int] = None, mask: Optional[np.ndarray] = None, marker_color: Optional[str] = None,
-             leveling: str = "none"):
+             leveling: str = "none", display: Optional[ColorDisplay] = None) -> tuple:
     """ A result map (one pixel per curve, gray where there is no value), its color bar, the mask in red and the
-        current curve framed; on the screen and in the reports. leveling: see level() (the display only). """
+        current curve framed; on the screen and in the reports. leveling: see level() (the display only). display:
+        color map and range (default: viridis, full range). Returns what was drawn: (values, scale, unit, limits). """
+    display = display or ColorDisplay()
     values = level(values, leveling)
     name = name + level_label(leveling)
     x0, x1, y0, y1 = view.extent()
@@ -104,8 +186,10 @@ def draw_map(figure, ax, values: np.ndarray, view: sp.MapView, origin: tuple, na
     scale, label = _scaled(values, unit)
     hx, hy = half_steps((x0, x1, y0, y1), view.grid)
     bounds = ((x0 - hx) * 1e6, (x1 + hx) * 1e6, (y0 - hy) * 1e6, (y1 + hy) * 1e6)
-    cmap = matplotlib.colormaps["viridis"].with_extremes(bad="#9a9a9a")       # gray: no value (fit failed, left out)
-    image = ax.imshow(values * scale, origin="lower", cmap=cmap, extent=bounds, interpolation="nearest")
+    shown = values * scale
+    limits = display.limits(shown, scale)
+    image = ax.imshow(shown, origin="lower", cmap=display.cmap(plot_style.DEFAULT_COLORMAP), vmin=limits[0],
+                      vmax=limits[1], extent=bounds, interpolation="nearest")
     ax.set_aspect("equal")
     bar = figure.colorbar(image, ax=ax, fraction=0.046, pad=0.04, shrink=0.85)
     bar.set_label(f"{name} [{label}]" if label else name)
@@ -120,20 +204,25 @@ def draw_map(figure, ax, values: np.ndarray, view: sp.MapView, origin: tuple, na
                 mec=marker_color or plot_style.LINE_COLOR, ms=max(4, min(12, 300 // max(nx, ny))), mew=1.5)
     ax.set_xlabel("x [µm]")
     ax.set_ylabel("y [µm]")
+    return shown, scale, label, limits
 
 
 def draw_image(figure, ax, data: np.ndarray, extent: tuple, origin: tuple, title: str, unit: str,
                positions: np.ndarray, current: Optional[int] = None, mask: Optional[np.ndarray] = None,
-               leveling: str = "none"):
+               leveling: str = "none", display: Optional[ColorDisplay] = None) -> tuple:
     """ An image of the file with the positions of the curves (all as dots up to 2500 curves, the masked ones red).
-        leveling: see level() (the display only). """
+        leveling: see level() (the display only). display: color map and range (default: Sky, full range).
+        Returns what was drawn: (values, scale, unit, limits). """
+    display = display or ColorDisplay()
     data = level(data, leveling)
     title = title + level_label(leveling)
     points = (positions - np.asarray(origin)) * 1e6
     x0, x1, y0, y1 = (extent[0] - origin[0], extent[1] - origin[0], extent[2] - origin[1], extent[3] - origin[1])
     scale, label = _scaled(data, unit)
-    image = ax.imshow(data * scale, origin="upper", cmap=plot_style.HEIGHT_COLORMAP, extent=(x0 * 1e6, x1 * 1e6, y0 * 1e6, y1 * 1e6),
-                      interpolation="nearest")
+    shown = data * scale
+    limits = display.limits(shown, scale)
+    image = ax.imshow(shown, origin="upper", cmap=display.cmap(plot_style.HEIGHT_COLORMAP), vmin=limits[0],
+                      vmax=limits[1], extent=(x0 * 1e6, x1 * 1e6, y0 * 1e6, y1 * 1e6), interpolation="nearest")
     ax.set_aspect("equal")
     bar = figure.colorbar(image, ax=ax, fraction=0.046, pad=0.04, shrink=0.85)
     bar.set_label(f"{title} [{label}]" if label else title)
@@ -146,9 +235,10 @@ def draw_image(figure, ax, data: np.ndarray, extent: tuple, origin: tuple, title
         ax.plot(points[current, 0], points[current, 1], "s", mfc="none", mec=plot_style.LINE_COLOR, ms=9, mew=1.5)
     ax.set_xlabel("x [µm]")
     ax.set_ylabel("y [µm]")
+    return shown, scale, label, limits
 
 
-class MapPlot(PlotBase):
+class MapPlot(ColorMenu, PlotBase):
     """ One result map, one pixel per curve (row 0 = first line = y0, drawn at the bottom). """
 
     curve_clicked = Signal(int)
@@ -157,6 +247,7 @@ class MapPlot(PlotBase):
 
     def __init__(self):
         super().__init__()
+        self._init_color()
         self._grid = None
         self._extent = None
         self._view = None
@@ -180,7 +271,8 @@ class MapPlot(PlotBase):
         x0, x1, y0, y1 = view.extent()
         self._grid, self._extent = view.grid, (x0 - origin[0], x1 - origin[0], y0 - origin[1], y1 - origin[1])
         ax = self.new_axes()
-        draw_map(self.figure, ax, values, view, origin, name, unit, current, mask, leveling=leveling)
+        self.shown = draw_map(self.figure, ax, values, view, origin, name, unit, current, mask, leveling=leveling,
+                              display=self.display)
         self._rubber = None
         self.canvas.draw_idle()
 
@@ -194,7 +286,8 @@ class MapPlot(PlotBase):
         self._point_step = step
         self._grid, self._extent = None, None
         ax = self.new_axes()
-        draw_image(self.figure, ax, data, extent, origin, title, unit, positions, current, mask, leveling)
+        self.shown = draw_image(self.figure, ax, data, extent, origin, title, unit, positions, current, mask,
+                                leveling, self.display)
         self._rubber = None
         self.canvas.draw_idle()
 
@@ -348,7 +441,8 @@ class MapPanel(QtWidgets.QWidget):
         for i in range(4):
             combo = ComboEdit(f"Map {i + 1}", [("", "-")], "")
             plot = MapPlot()
-            combo.value_changed.connect(lambda _=None, k=i: self._draw(k))
+            combo.value_changed.connect(lambda _=None, k=i: self._parameter_changed(k))
+            plot.on_display_changed = lambda k=i: self._draw(k)
             leveling = ComboEdit("Display", LEVELS, "none", tooltip=LEVEL_HELP)
             leveling.value_changed.connect(lambda _=None, k=i: self._draw(k))
             self._levels.append(leveling)
@@ -467,10 +561,27 @@ class MapPanel(QtWidgets.QWidget):
         total = self.spec.n_curves if self.spec is not None else 0
         self._mask_label.setText(f"Mask: {count} of {total} curves" if count else "No mask")
 
+    def display(self, index: int) -> ColorDisplay:
+        """ Color map and range of a map (also for the report). """
+        return self._cells[index][2].display
+
+    def default_colormap(self, index: int) -> str:
+        name = self._cells[index][1].value() or ""
+        return plot_style.HEIGHT_COLORMAP if name.startswith("image:") else plot_style.DEFAULT_COLORMAP
+
+    def _parameter_changed(self, index: int):
+        """ Another value in a map: a manual range belonged to the old one (its unit), back to the full range. """
+        display = self.display(index)
+        if display.mode == "manual":
+            display.mode = "full"
+        self._draw(index)
+
     def _draw(self, index: int):
         cell, combo, plot = self._cells[index]
         if not cell.isVisible() and index >= self.count():
             return
+        plot.shown = None
+        plot.default_colormap = lambda k=index: self.default_colormap(k)
         if self.spec is None or self.spec.grid is None:
             plot.clear("This file is not a map (no grid of positions)" if self.spec is not None else "No map")
             return

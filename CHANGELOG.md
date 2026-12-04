@@ -31,6 +31,8 @@ Needs NSFopen 2.6.0 (not released yet: install it from the NSFopen folder).
   subtracted from the approach before its baseline, contact point and snap-in. The contact point of NMA curves is the
   start of the steep rise. Elastic fits take at least 10 points (stiff contacts sampled by few points).
 - Grids measured line by line (not as a snake) are mapped correctly.
+- **Spectroscopy and VEA maps: color map and color range** (right-click a map), like images: percentiles, full range,
+  ± 3 σ or manual; per map, and used by the report.
 
 ## 1.1.0 (November 8, 2026)
 

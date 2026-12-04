@@ -52,6 +52,70 @@ RANGE_MODES = (("p1", "1 - 99 %"), ("p0", "0.1 - 99.9 %"), ("full", "Full range"
                ("manual", "Manual"))
 
 
+def color_limits(values: np.ndarray, mode: str, manual: tuple = (0.0, 1.0)) -> tuple:
+    """ (low, high) of the color scale for a range mode of RANGE_MODES; manual: (low, high) for 'manual'. """
+    finite = np.asarray(values, float)
+    finite = finite[np.isfinite(finite)]
+    if mode == "manual":
+        low, high = manual
+    elif not finite.size:
+        return 0.0, 1.0
+    elif mode == "full":
+        low, high = finite.min(), finite.max()
+    elif mode == "sigma":
+        low, high = finite.mean() - 3 * finite.std(), finite.mean() + 3 * finite.std()
+    else:
+        low, high = np.percentile(finite, (1, 99) if mode == "p1" else (0.1, 99.9))
+    low, high = float(low), float(high)
+    return (low, high) if high > low else (low - 0.5, low + 0.5)
+
+
+def add_colormap_menu(menu: QtWidgets.QMenu, current: str, choose, editor=None) -> QtWidgets.QMenu:
+    """ The 'Color map' submenu: the main maps, the user's and Gwyddion's, each with a swatch and a hover preview;
+        choose(name) is called with the choice. editor: called by 'New or edit color map...' (left out if None). """
+    import colormap_editor
+    maps = menu.addMenu("Color map")
+    maps.setToolTipsVisible(True)                   # the hover preview of each map
+    group = QtGui.QActionGroup(maps)
+    parts = [(maps, plot_style.MAIN_COLORMAPS)]
+    if plot_style.USER_COLORMAPS:
+        parts.append((QtWidgets.QMenu("Your color maps", maps), plot_style.USER_COLORMAPS))
+    if plot_style.GWYDDION_COLORMAPS:
+        parts.append((QtWidgets.QMenu("Gwyddion (installed)", maps), plot_style.GWYDDION_COLORMAPS))
+    for target, names in parts:
+        target.setToolTipsVisible(True)
+        for name in names:
+            action = target.addAction(colormap_editor.swatch_icon(name), plot_style.label(name))
+            action.setToolTip(colormap_editor.preview_tooltip(name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.triggered.connect(lambda _=False, n=name: choose(n))
+            group.addAction(action)
+        if target is not maps:
+            if current in names:
+                target.setTitle(target.title() + f"  ({plot_style.label(current)})")
+            if target is parts[1][0]:
+                maps.addSeparator()
+            maps.addMenu(target)
+    if editor is not None:
+        maps.addSeparator()
+        maps.addAction("New or edit color map...", editor)
+    return maps
+
+
+def add_range_menu(menu: QtWidgets.QMenu, current: str, choose, manual_hint: str = "") -> QtWidgets.QMenu:
+    """ The 'Color range' submenu of RANGE_MODES; choose(mode) is called with the choice. """
+    ranges = menu.addMenu("Color range")
+    group = QtGui.QActionGroup(ranges)
+    for key, label in RANGE_MODES:
+        action = ranges.addAction(label + (manual_hint if key == "manual" else ""))
+        action.setCheckable(True)
+        action.setChecked(key == current)
+        action.triggered.connect(lambda _=False, k=key: choose(k))
+        group.addAction(action)
+    return ranges
+
+
 class _Toolbar(NavigationToolbar2QT):
     def __init__(self, canvas, parent):
         super().__init__(canvas, parent)
@@ -781,40 +845,8 @@ class ImageView(PlotBase):
         """ Builds the display settings (color map, color range, mask, scale bar and its color) into a menu; the
             checks follow the current state each time the menu opens. """
         menu.clear()
-        import colormap_editor
-        maps = menu.addMenu("Color map")
-        maps.setToolTipsVisible(True)                   # the hover preview of each map
-        group = QtGui.QActionGroup(maps)
-        parts = [(maps, plot_style.MAIN_COLORMAPS)]
-        if plot_style.USER_COLORMAPS:
-            parts.append((QtWidgets.QMenu("Your color maps", maps), plot_style.USER_COLORMAPS))
-        if plot_style.GWYDDION_COLORMAPS:
-            parts.append((QtWidgets.QMenu("Gwyddion (installed)", maps), plot_style.GWYDDION_COLORMAPS))
-        for target, names in parts:
-            target.setToolTipsVisible(True)
-            for name in names:
-                action = target.addAction(colormap_editor.swatch_icon(name), plot_style.label(name))
-                action.setToolTip(colormap_editor.preview_tooltip(name))
-                action.setCheckable(True)
-                action.setChecked(name == self.colormap())
-                action.triggered.connect(lambda _=False, n=name: self.set_colormap(n))
-                group.addAction(action)
-            if target is not maps:
-                if self.colormap() in names:
-                    target.setTitle(target.title() + f"  ({plot_style.label(self.colormap())})")
-                if target is parts[1][0]:
-                    maps.addSeparator()
-                maps.addMenu(target)
-        maps.addSeparator()
-        maps.addAction("New or edit color map...", self.open_colormap_editor)
-        ranges = menu.addMenu("Color range")
-        group = QtGui.QActionGroup(ranges)
-        for key, label in RANGE_MODES:
-            action = ranges.addAction(label + (" (Min / Max above the image)" if key == "manual" else ""))
-            action.setCheckable(True)
-            action.setChecked(key == self.range_mode())
-            action.triggered.connect(lambda _=False, k=key: self._choose_range(k))
-            group.addAction(action)
+        add_colormap_menu(menu, self.colormap(), self.set_colormap, self.open_colormap_editor)
+        add_range_menu(menu, self.range_mode(), self._choose_range, " (Min / Max above the image)")
         menu.addSeparator()
         for text, getter, setter, tip in (
                 ("Show mask", self.show_mask, self.set_show_mask, "The mask drawn in red over the image"),
@@ -1015,19 +1047,9 @@ class ImageView(PlotBase):
             self.redraw()
 
     def _limits(self, values: np.ndarray) -> tuple:
-        mode = self._range.currentData()
-        finite = values[np.isfinite(values)]
-        if not finite.size:
+        if not np.isfinite(values).any():
             return 0.0, 1.0
-        if mode == "manual":
-            low, high = self._low.value(), self._high.value()
-        elif mode == "full":
-            low, high = finite.min(), finite.max()
-        elif mode == "sigma":
-            low, high = finite.mean() - 3 * finite.std(), finite.mean() + 3 * finite.std()
-        else:
-            low, high = np.percentile(finite, (1, 99) if mode == "p1" else (0.1, 99.9))
-        return (low, high) if high > low else (low - 0.5, low + 0.5)
+        return color_limits(values, self._range.currentData(), (self._low.value(), self._high.value()))
 
     def redraw(self):
         state = self._state
