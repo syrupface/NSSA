@@ -16,11 +16,20 @@ import plot_style
 import spectroscopy as sp
 import vea
 from plots import PlotBase
+from spec_maps import _scaled
 from widgets import ComboEdit, SciEdit
 
 PANEL_WIDTH = 400
 QUANTITIES = [("storage", "E' (storage)", "Pa"), ("loss", "E'' (loss)", "Pa"), ("tangent", "tan δ", ""),
               ("indentation", "Mean indentation", "m"), ("phase", "Phase", "°")]
+# one value per point (no frequency): the model fit and the crossover
+FIT_QUANTITIES = [("fit:E0", "E0 (model)", "Pa"), ("fit:fluidity β", "Fluidity β (model)", ""),
+                  ("fit:viscosity μ", "Viscosity μ (model)", "Pa·s"), ("fit:crossover", "Crossover (model)", "Hz"),
+                  ("measured_crossover", "Crossover (measured)", "Hz")]
+MODEL_HELP = ("Fitted to the whole sweep: E*(f) = E0 (i 2πf t0)^β + i 2πf μ with t0 = 1 s (as Ana2's power-law fit of "
+              "force curves). β, the fluidity, goes from 0 (elastic solid) to 1 (liquid); μ is a Newtonian viscosity. "
+              "The crossover is where E' = E'' (tan δ = 1): solid-like below, liquid-like above; 1/(2π f) is a "
+              "relaxation time. A crossover outside the sweep is extrapolated from the model.")
 VEA_HELP = ("VEA (visco-elastic analysis, AFM-DMA): at every point the tip is held in the sample while a small "
             "modulation is swept over frequencies. Deflection and indentation are demodulated at every frequency; "
             "their ratio is the dynamic contact stiffness, which with the contact geometry of the static fit gives "
@@ -62,17 +71,42 @@ def draw_moduli(ax, result: vea.VEAResult, title: str = "", spread: Optional[tup
     order = np.argsort(result.frequencies)
     f = result.frequencies[order]
     colors = plot_style.CYCLE if hasattr(plot_style, "CYCLE") else ["#4fd1c5", "#f472b6", "#a3e635"]
+    scale, unit = _scaled(np.concatenate([result.storage, result.loss]), "Pa")     # one prefix for both: kPa, MPa
+    storage, loss = result.storage[order] * scale, result.loss[order] * scale
     if spread is None:
-        ax.plot(f, result.storage[order], "o-", ms=4, color=colors[0], label="E' (storage)")
-        ax.plot(f, result.loss[order], "s--", ms=4, color=colors[1], label="E'' (loss)")
+        ax.plot(f, storage, "o-", ms=4, color=colors[0], label="E' (storage)")
+        ax.plot(f, loss, "s--", ms=4, color=colors[1], label="E'' (loss)")
     else:
-        ax.errorbar(f, result.storage[order], spread[0][order], fmt="o-", ms=4, capsize=2, color=colors[0],
+        ax.errorbar(f, storage, spread[0][order] * scale, fmt="o-", ms=4, capsize=2, color=colors[0],
                     label="E' (storage), mean ± sd")
-        ax.errorbar(f, result.loss[order], spread[1][order], fmt="s--", ms=4, capsize=2, color=colors[1],
+        ax.errorbar(f, loss, spread[1][order] * scale, fmt="s--", ms=4, capsize=2, color=colors[1],
                     label="E'' (loss), mean ± sd")
+    fit = getattr(result, "fit", None)
+    if fit is not None:
+        low, high = f.min() / 1.5, f.max() * 1.5
+        if math.isfinite(fit.crossover):
+            low, high = min(low, fit.crossover / 1.5), max(high, fit.crossover * 1.5)
+        grid = np.geomspace(low, high, 200)
+        model = fit.modulus(grid) * scale
+        name = dict(vea.MODELS).get(fit.model, fit.model).lower()
+        ax.plot(grid, model.real, "-", lw=0.9, color=colors[0], alpha=0.6, label=f"E' {name}")
+        ax.plot(grid, model.imag, "-", lw=0.9, color=colors[1], alpha=0.6, label=f"E'' {name}")
+        if math.isfinite(fit.crossover):
+            ax.axvline(fit.crossover, color=plot_style.MUTED, ls=":", lw=1.0)
+            note = " (extrapolated)" if fit.extrapolated else ""
+            ax.annotate(f"crossover {fit.crossover:.3g} Hz{note}", (fit.crossover, 0.98),
+                        xycoords=("data", "axes fraction"), rotation=90, ha="right", va="top", fontsize=8,
+                        color=plot_style.MUTED)
+        text = (f"E0 = {sp.format_value(fit.e0, 'Pa', 3)}, β = {fit.beta:.3f}"
+                + (f", μ = {fit.mu:.3g} Pa·s" if fit.model == "power_viscous" else "") + f", R² = {fit.r2:.3f}")
+        ax.text(0.99, 0.02, text, transform=ax.transAxes, ha="right", va="bottom", fontsize=8,
+                bbox=dict(boxstyle="round", fc=ax.get_facecolor(), ec="none", alpha=0.8))
+    measured = getattr(result, "crossover", math.nan)
+    if math.isfinite(measured):
+        ax.axvline(measured, color=plot_style.HIGHLIGHT, ls="--", lw=1.0, label=f"tan δ = 1 at {measured:.3g} Hz")
     ax.set_xscale("log")
     ax.set_xlabel("frequency [Hz]")
-    ax.set_ylabel("modulus [Pa]")
+    ax.set_ylabel(f"modulus [{unit}]")
     ax.grid(True, which="both", lw=0.3)
     twin = ax.twinx()
     twin.plot(f, result.tangent[order], "^-", ms=4, lw=1.0, color=colors[2], label="tan δ")
@@ -100,6 +134,36 @@ def draw_transient(ax, t, force, indentation, used, frequency: float, title: str
     lines, other = ax.get_legend_handles_labels(), twin.get_legend_handles_labels()
     ax.legend(lines[0] + other[0], lines[1] + other[1], loc="upper right", fontsize=8)
     ax.set_title(title or f"{frequency:.4g} Hz: the solid part is demodulated")
+
+
+def point_value(result: vea.VEAResult, key: str) -> float:
+    """ A value of a point without frequency: 'measured_crossover' or 'fit:<name of vea.MODEL_VALUES>'. """
+    if key == "measured_crossover":
+        return result.crossover
+    if key.startswith("fit:") and result.fit is not None:
+        return result.fit.values().get(key[4:], (math.nan, ""))[0]
+    return math.nan
+
+
+def fit_text(result: vea.VEAResult) -> str:
+    """ The model fit and crossover of a point, for the panel. """
+    lines = []
+    if math.isfinite(result.crossover):
+        lines.append(f"tan δ = 1 at {result.crossover:.4g} Hz (measured)")
+    fit = result.fit
+    if fit is None:
+        return "\n".join(lines) or "No crossover in the sweep."
+    lines.append(f"E0 = {sp.format_value(fit.e0, 'Pa', 4)}, fluidity β = {fit.beta:.3f}")
+    if fit.model == "power_viscous":
+        lines.append(f"viscosity μ = {fit.mu:.4g} Pa·s")
+    if math.isfinite(fit.crossover):
+        where = "extrapolated, outside the sweep" if fit.extrapolated else "inside the sweep"
+        lines.append(f"crossover {fit.crossover:.4g} Hz ({where}), relaxation time "
+                     f"{sp.format_value(fit.relaxation_time, 's', 3)}")
+    else:
+        lines.append("no crossover in the model" + (" (β ≥ 0.5: liquid-like everywhere)" if fit.beta >= 0.5 else ""))
+    lines.append(f"R² = {fit.r2:.3f}")
+    return "\n".join(lines)
 
 
 class VEAPlot(PlotBase):
@@ -177,6 +241,11 @@ class VEAView(QtWidgets.QWidget):
         self._reference.setToolTip("Removes the phase of the excitation at the start of every step; needed when "
                                    "sample and calibration are compared (CleanDrive)")
         self._reference.setChecked(True)
+        self._model = ComboEdit("Model", vea.MODELS, "power_viscous", tooltip=MODEL_HELP)
+        self._model.value_changed.connect(lambda _: self._reset())
+        self._fit_label = QtWidgets.QLabel("")
+        self._fit_label.setWordWrap(True)
+        self._fit_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self._lowpass = QtWidgets.QCheckBox("Low-pass the raw data (Butterworth, 2 f)")
         self._smooth = QtWidgets.QCheckBox("Smooth over the frequencies (Savitzky-Golay)")
         for widget in (self._portion, self._z_delay):
@@ -203,6 +272,7 @@ class VEAView(QtWidgets.QWidget):
                                 self._calibration_label, self._calibration_help))
         layout.addWidget(_group("Demodulation", _row(self._portion, self._z_delay), self._reference, self._lowpass,
                                 self._smooth))
+        layout.addWidget(_group("Model of the sweep", self._model, self._fit_label, _help(MODEL_HELP)))
         point_row = QtWidgets.QHBoxLayout()
         point_row.addWidget(QtWidgets.QLabel("Point"))
         point_row.addWidget(self._curve)
@@ -227,7 +297,8 @@ class VEAView(QtWidgets.QWidget):
         self.table = QtWidgets.QTableWidget()
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.map_plot = VEAPlot()
-        self._map_quantity = ComboEdit("Show", [(k, label) for k, label, _ in QUANTITIES], "storage")
+        self._map_quantity = ComboEdit("Show", [(k, label) for k, label, _ in QUANTITIES + FIT_QUANTITIES],
+                                       "storage")
         self._map_frequency = ComboEdit("at", [], "")
         for combo in (self._map_quantity, self._map_frequency):
             combo.value_changed.connect(lambda _: self._show_map())
@@ -310,7 +381,7 @@ class VEAView(QtWidgets.QWidget):
     def settings(self) -> vea.VEASettings:
         return vea.VEASettings(portion=self._portion.value() / 100.0, z_delay=self._z_delay.value() * 1e-6,
                                use_reference=self._reference.isChecked(), lowpass=self._lowpass.isChecked(),
-                               smooth=self._smooth.isChecked())
+                               smooth=self._smooth.isChecked(), model=self._model.value())
 
     def _reset(self):
         self.results = {}
@@ -423,6 +494,7 @@ class VEAView(QtWidgets.QWidget):
         if self.spec is None:
             return
         result = self.results.get(self.current)
+        self._fit_label.setText(fit_text(result) if result is not None and not result.error else "")
         if result is None:
             self.moduli_plot.show_message(f"Point {self.current + 1}: press Analyze")
             self.table.setRowCount(0)
@@ -481,16 +553,19 @@ class VEAView(QtWidgets.QWidget):
             return
         key = self._map_quantity.value()
         step = int(self._map_frequency.value() or 0)
+        per_point = key not in dict((k, 0) for k, _, _ in QUANTITIES)
+        self._map_frequency.setEnabled(not per_point)
         values = np.full(self.spec.n_curves, np.nan)
         for n, result in self.results.items():
             if not result.error:
-                values[n] = getattr(result, key)[step]
+                values[n] = point_value(result, key) if per_point else getattr(result, key)[step]
         grid = sp.to_map(values, self.spec.n_curves, self.spec.grid, self.spec.snake)
         x, y = self.spec.positions[:, 0], self.spec.positions[:, 1]
         extent = (x.min() * 1e6, x.max() * 1e6, y.min() * 1e6, y.max() * 1e6)
-        label, unit = next((label, unit) for k, label, unit in QUANTITIES if k == key)
-        frequency = config.frequencies()[step]
-        self.map_plot.show_map(grid, extent, f"{label} [{unit}]" if unit else label, f"{label} at {frequency:.4g} Hz")
+        label, unit = next((label, unit) for k, label, unit in QUANTITIES + FIT_QUANTITIES if k == key)
+        scale, unit = _scaled(grid, unit) if unit not in ("", "°", "Pa·s") else (1.0, unit)
+        title = label if per_point else f"{label} at {config.frequencies()[step]:.4g} Hz"
+        self.map_plot.show_map(grid * scale, extent, f"{label} [{unit}]" if unit else label, title)
 
     def summary(self) -> Optional[tuple]:
         """ (mean result, (storage sd, loss sd)) over the analyzed points, or None. """
@@ -518,15 +593,25 @@ class VEAView(QtWidgets.QWidget):
         try:
             with open(path, "w", newline="", encoding="utf-8") as handle:
                 writer = csv.writer(handle)
+                fit_names = [name for name, _ in vea.MODEL_VALUES]
+                fit_units = dict(vea.MODEL_VALUES)
                 writer.writerow(["point", "x [m]", "y [m]", "frequency [Hz]"]
-                                + [f"{n} [{units[n]}]" if units[n] else n for n in names] + ["error"])
+                                + [f"{n} [{units[n]}]" if units[n] else n for n in names]
+                                + ["crossover measured [Hz]"]
+                                + [f"model {n} [{fit_units[n]}]" if fit_units[n] else f"model {n}" for n in fit_names]
+                                + ["model crossover extrapolated", "error"])
                 for n in sorted(self.results):
                     result = self.results[n]
                     x, y = (self.spec.positions[n] if self.spec.positions is not None else (math.nan, math.nan))
+                    fit = result.fit.values() if result.fit is not None else {}
+                    fit_cells = [f"{fit[name][0]:.6g}" if name in fit else "" for name in fit_names]
+                    extrapolated = "" if result.fit is None or not math.isfinite(result.fit.crossover) else \
+                        ("yes" if result.fit.extrapolated else "no")
                     for i, f in enumerate(result.frequencies):
                         values = result.values(i)
                         writer.writerow([n + 1, f"{x:.6g}", f"{y:.6g}", f"{f:.6g}"]
-                                        + [f"{values[name][0]:.6g}" for name in names] + [result.error])
+                                        + [f"{values[name][0]:.6g}" for name in names]
+                                        + [f"{result.crossover:.6g}"] + fit_cells + [extrapolated, result.error])
         except OSError as e:
             self.message.emit("Export", str(e))
             return False

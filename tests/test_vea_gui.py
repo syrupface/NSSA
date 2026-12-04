@@ -111,6 +111,17 @@ def test_vea_tab_follows_and_analyzes(window, tmp_path):
     assert view.table.rowCount() == 7
     ax = view.moduli_plot.figure.axes[0]
     assert ax.get_xscale() == "log" and "static E" in ax.get_title()
+    assert ax.get_ylabel() == "modulus [kPa]"                  # 2 kPa and 0.03-0.4 kPa: one prefix for both
+    # the model of the sweep: Kelvin-Voigt is beta 0 with mu = eta; its crossover (106 Hz) is just above the sweep
+    assert result.fit.beta == pytest.approx(0.0, abs=0.01)
+    assert result.fit.mu == pytest.approx((1 - NU ** 2) * ETA, rel=0.03)
+    assert "fluidity β = 0.0" in view._fit_label.text() and "extrapolated" in view._fit_label.text()
+    labels = [line.get_label() for line in ax.get_lines()]
+    assert "E' power law + viscosity" in labels
+    view._model.set_value("none")
+    assert view.results == {} and view.analyze_current().fit is None and view._fit_label.text().startswith("No")
+    view._model.set_value("power_viscous")
+    view.analyze_current()
     view._step.set_value("3")
     assert "Hz" in view.transient_plot.figure.axes[0].get_title()
     assert not view.tabs.isTabVisible(3)                    # one point: no map
@@ -118,6 +129,7 @@ def test_vea_tab_follows_and_analyzes(window, tmp_path):
     assert view.export_csv(path)
     rows = list(csv.reader(open(path, encoding="utf-8")))
     assert len(rows) == 8 and rows[0][4].startswith("E'")
+    assert "model fluidity β" in rows[0] and rows[1][rows[0].index("model crossover extrapolated")] == "yes"
 
 
 def test_vea_grid_map(window):
@@ -130,6 +142,10 @@ def test_vea_grid_map(window):
     view._map_quantity.set_value("tangent")
     image = view.map_plot.figure.axes[0].images[0].get_array()
     assert image.shape == (1, 2) and np.all(np.isfinite(image))
+    view._map_quantity.set_value("fit:viscosity μ")               # one value per point: no frequency to choose
+    image = view.map_plot.figure.axes[0].images[0].get_array()
+    np.testing.assert_allclose(image, (1 - NU ** 2) * ETA, rtol=0.03)
+    assert not view._map_frequency.isEnabled()
     mean, (storage_sd, _) = view.summary()
     np.testing.assert_allclose(mean.storage, (1 - NU ** 2) * E0, rtol=0.03)
     view.set_curve(1)

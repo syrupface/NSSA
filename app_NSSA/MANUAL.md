@@ -1105,6 +1105,16 @@ channel*: the phase of the excitation (Analyzer 2 Reference) is removed from bot
 calibration comparable (needed for CleanDrive). *Low-pass* (Butterworth at 2f on the raw data) and *Smooth*
 (Savitzky-Golay over the frequencies) for noisy sweeps.
 
+**Model of the sweep.** The whole sweep is fitted with E*(f) = E0 (i 2πf t0)^β + i 2πf μ (t0 = 1 s, as Ana2's
+power-law fit of force curves): *Power law + viscosity* (default), *Power law* (μ = 0) or *None*. The **fluidity β**
+goes from 0 (elastic solid) to 1 (liquid); **E0** is the modulus of the power law at 2πf t0 = 1; **μ** is a Newtonian
+viscosity (Pa·s) that makes tan δ rise at high frequency. A Kelvin-Voigt solid (spring and dashpot in parallel) is
+β = 0 with μ its viscosity. The **crossover** is where E' = E'' (tan δ = 1): solid-like below, liquid-like above, and
+1/(2π f) is a relaxation time. Where tan δ crosses 1 within the sweep it is also read from the data (dashed line);
+outside the sweep the model's crossover is marked *extrapolated*. On the Alcon example: E0 = 694 Pa, β = 0.14,
+μ = 1 Pa·s, crossover about 230 Hz (just above the 10-100 Hz sweep). The model curves are drawn on the moduli plot
+and its values are listed under *Model of the sweep*; maps of grids can show them, and the CSV has them per point.
+
 **Views.** *Moduli*: E', E'' (log frequency) and tan δ. *Transient*: force and indentation of one step; the solid part is
 the part demodulated, so a lead of the force over the indentation is the loss seen directly. *Table*: all values per
 frequency. *Map* (grids, after *Analyze all points*): E', E'', tan δ, mean indentation or phase at one frequency.

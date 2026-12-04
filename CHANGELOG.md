@@ -10,7 +10,9 @@ Needs NSFopen 2.6.0 (not released yet: install it from the NSFopen folder).
 - **VEA tab** (visco-elastic analysis, AFM-DMA): files with a VEA sweep get a VEA tab next to Spectroscopy. Storage
   and loss modulus and loss tangent against frequency for Piezo-, Force- and CleanDrive Modulation, with the static fit
   of the Spectroscopy tab, a calibration file (drag, CleanDrive), Z delay, reference channel, transient view, table,
-  maps of grids and CSV export.
+  maps of grids and CSV export. The sweep is fitted with a power law and a viscous term (E0, fluidity β, viscosity
+  μ) and the crossover frequency (E' = E'') is given, measured within the sweep or extrapolated from the model.
+  Moduli with SI prefixes (kPa, MPa, GPa).
 - **Fixed: forces of .nhf spectroscopy files** were about 1e-8 too small (the deflection was converted to force twice);
   the spring constant and sensitivity set in the Calibration group now apply to .nhf files too.
 - **Retract baseline** (Processing): the retract can use the approach baseline; set for NMA files.
