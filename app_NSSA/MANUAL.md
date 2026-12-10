@@ -1055,16 +1055,20 @@ measured force at the **disconnection** point. Values (tip positions, so the ben
 
 | Value | |
 |---|---|
-| restored adhesion | the force at the disconnection: what the last contact held before it broke |
+| restored adhesion | the force at the disconnection: what the last contact held before it broke, from the centre of the ringing (the free cantilever), as in the paper |
 | pull-off neck height | how far the tip pulled the surface from the zero-force point to the pull-off (adhesion minimum) |
 | disconnection distance | from the zero-force point to the disconnection: the neck plus molecules stretched off the surface |
-| disconnection energy loss | (adhesion² - restored adhesion²) / 2k: lost between the pull-off and the disconnection |
+| disconnection energy loss | (adhesion² - restored adhesion²) / 2k: lost between the pull-off and the disconnection (both forces from the centre of the ringing, eq. 2 of the paper) |
 | zero-force, adhesion, disconnection height | the piezo height at these points (like *height (contact)*) |
 | ringing frequency, Q, amplitude, fit R² | of the fitted ringing |
 | release time | from the pull-off to the disconnection: how long the neck held on |
 | release | 0 snap (lets go within one ringing cycle of the pull-off), 1 gradual, 2 still attached |
 | residual force | the pull still on the tip at the end of the retract (mean of its last tenth after the pull-off) |
 
+The ringing swings around the zero of the free cantilever. If that is shifted from the baseline of the curve (on the
+SBS-PS example by about 0.8 nN on the glassy domains, likely the drag of the fast free wave), the forces of Ringing
+Mode are measured from the centre of the ringing, as Dokukin and Sokolov do (the adhesion value of the curve stays
+from its baseline); the positions (disconnection height and distance) use the measured force.
 A brittle contact lets go at the pull-off: restored adhesion = adhesion, no neck. A sticky one (soft polymers) holds
 on: on the SBS-PS example the soft domains pull off at about 20 nN but let go at about 1 nN after 5-10 nm of neck.
 

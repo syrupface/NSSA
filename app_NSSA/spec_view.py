@@ -155,7 +155,7 @@ def draw_force_time(ax, curve: sp.ForceCurve, segments: set, title: str = ""):
         ax.plot(t[ringing] * 1e6, wave[ringing] * 1e9, color=COLORS["fit"], lw=1.0, label="ringing fit")
         ax.plot(t * 1e6, envelope * 1e9, "--", color=COLORS["fit"], lw=1.0, label="envelope")
         points = [("t_zero", 0.0, "o", "zero force"), ("t_adhesion", -detail["adhesion"], "v", "pull-off"),
-                  ("t_disconnection", -detail["restored"], "s", "disconnection")]
+                  ("t_disconnection", detail.get("force_disconnection", -detail["restored"]), "s", "disconnection")]
         for key, force, marker, label in points:
             if key in detail:
                 ax.plot([detail[key] * 1e6], [force * 1e9], marker, color=plot_style.HIGHLIGHT, ms=7, mfc="none",
